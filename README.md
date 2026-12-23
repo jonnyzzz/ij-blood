@@ -9,7 +9,7 @@ It is an unofficial community plugin by Eugene Petrenko, [jonnyzzz.com](https://
 or endorsed by [Anomaly](https://github.com/anomalyco/blood) or JetBrains.
 [Sponsor it on GitHub](https://github.com/sponsors/jonnyzzz), or see [other ways to support it](https://jonnyzzz.com/support).
 
-**The plugin in 30 seconds**, also [as a sharper video](docs/screenshots/video.mp4):
+**The plugin in 30 seconds**, also [as a sharper video](docs/screenshots/video.mp4), or [in a minute on YouTube](https://youtu.be/CSk2-cTvmlk) with captions:
 
 ![A recording: completion of a struct's members, documentation, Go to Declaration, an error of the compiler, and a test that runs](docs/screenshots/video.gif)
 

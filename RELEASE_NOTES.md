@@ -1,6 +1,6 @@
 # 1.141
 
-The first version of the plugin for [Blood](https://blood-lang.org).
+The first version of the plugin for [Blood](https://blood-lang.org). See it [in a minute on YouTube](https://youtu.be/CSk2-cTvmlk).
 
 ## New
 - **Highlighting** of `.blood` files, with color settings, and of code inside of strings, such as `"${total(line)}"`
