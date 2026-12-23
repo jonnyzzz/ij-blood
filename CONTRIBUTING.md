@@ -9,7 +9,7 @@ Contributions to the "Blood Language" plugin are welcome: fixes, features, tests
    agree on the approach early.
 3. **Fork the repository**, and make a branch from `main`.
 4. **Read the [Contributor License Agreement](#contributor-license-agreement)** below. By opening a pull request you accept
-   it, and it assigns the copyright in what is merged to the project's owner.
+   it. It assigns the copyright in what is merged to the project's owner or, where the law doesn't allow that, gives a license.
 
 ## Pull requests
 

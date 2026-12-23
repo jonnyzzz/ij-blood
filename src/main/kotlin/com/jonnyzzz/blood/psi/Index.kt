@@ -50,7 +50,7 @@ class Place(val file: VirtualFile, val declaration: Declaration) {
 /** Where each file declares each name, by the name, by the whole path, and by the path of what has it. */
 class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
     override fun getName(): ID<String, List<Declaration>> = NAME
-    override fun getVersion(): Int = 1
+    override fun getVersion(): Int = 2
     override fun dependsOnFileContent(): Boolean = true
     override fun getInputFilter(): FileBasedIndex.InputFilter = DefaultFileTypeSpecificInputFilter(BloodFileType)
     override fun getKeyDescriptor(): KeyDescriptor<String> = EnumeratorStringDescriptor.INSTANCE
@@ -122,6 +122,20 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
 
         /** What the `impl`s for a type with this name have, wherever they are. */
         fun implemented(type: String, project: Project): List<Place> = places(IMPLEMENTED + type, GlobalSearchScope.allScope(project)) { true }
+
+        /** What the `impl`s for the type at [path] have, without those that are clearly for another type with its name. */
+        fun implementedFor(path: String, project: Project, accepts: (Declaration) -> Boolean = { true }): List<Place> {
+            val type = path.substringAfterLast('.')
+            val isForOther = HashMap<String, Boolean>()
+            return implemented(type, project).filter { place ->
+                accepts(place.declaration) && !isForOther.getOrPut(place.declaration.container) {
+                    // The nearest one around the `impl` is meant
+                    val meant = generateSequence(Paths.parent(place.declaration.container)) { if (it.isEmpty()) null else Paths.parent(it) }
+                        .map { Paths.join(it, type) }.firstOrNull { candidate -> at(candidate, project).any { it.declaration.kind.isType } }
+                    meant != null && meant != path
+                }
+            }
+        }
 
         fun prelude(project: Project): List<Place> = CachedValuesManager.getManager(project).getCachedValue(project) {
             CachedValueProvider.Result.create(places(PRELUDE, GlobalSearchScope.allScope(project)) { true }, tracker(project))

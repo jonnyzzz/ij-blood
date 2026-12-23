@@ -13,8 +13,10 @@ import com.intellij.psi.PsiReference
 import com.intellij.psi.search.LocalSearchScope
 import com.intellij.psi.search.SearchScope
 import com.intellij.psi.tree.TokenSet
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.elementType
 import com.intellij.refactoring.rename.RenamePsiElementProcessor
+import com.intellij.util.containers.MultiMap
 import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodLexer
@@ -23,6 +25,10 @@ import com.jonnyzzz.blood.psi.BloodScope
 import com.jonnyzzz.blood.psi.FieldReference
 import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
+import com.jonnyzzz.blood.psi.ReferenceElement
+import com.jonnyzzz.blood.psi.back
+import com.jonnyzzz.blood.psi.plainName
+import com.jonnyzzz.blood.psi.targets
 import com.jonnyzzz.blood.psi.title
 
 class SourceUsagesProvider : FindUsagesProvider {
@@ -56,6 +62,14 @@ class RenameVeto : Condition<PsiElement> {
     override fun value(element: PsiElement): Boolean = element is NamedElement && (element.kind == Kind.NAMESPACE || element.kind == Kind.TEST)
 }
 
+class RenameFunction : RenamePsiElementProcessor() {
+    override fun canProcessElement(element: PsiElement): Boolean = element is NamedElement && element.kind == Kind.FUNCTION
+
+    override fun findExistingNameConflicts(element: PsiElement, newName: String, conflicts: MultiMap<PsiElement, String>) {
+        if (isEntry(element)) conflicts.putValue(element, "package.blood says that the package starts with ${(element as NamedElement).path}. Change it there too")
+    }
+}
+
 /** In `.A(x) | .B(x) => x`, all three are one variable. */
 class RenameVariable : RenamePsiElementProcessor() {
     override fun canProcessElement(element: PsiElement): Boolean = element is NamedElement && element.kind == Kind.BINDING
@@ -64,6 +78,27 @@ class RenameVariable : RenamePsiElementProcessor() {
 
     override fun prepareRenaming(element: PsiElement, newName: String, allRenames: MutableMap<PsiElement, String>, scope: SearchScope) {
         for (twin in twins(element as NamedElement)) allRenames[twin] = newName
+    }
+
+    /** Finds where the code would mean another variable, or this one instead of something else. */
+    override fun findExistingNameConflicts(element: PsiElement, newName: String, conflicts: MultiMap<PsiElement, String>) {
+        val name = plainName(newName)
+        val all = twins(element as NamedElement)
+        if (name == element.name) return
+        val item = generateSequence<PsiElement>(element) { it.parent }.first { it.parent is BloodFile }
+        for (mention in PsiTreeUtil.findChildrenOfType(item, ReferenceElement::class.java)) {
+            val text = plainName(mention.text)
+            if (text != name && text != element.name || back(mention).elementType === BloodTokens.DOT) continue
+            val targets = targets(mention)
+            if (targets.any { it.kind.isMember }) continue
+            if (text == name) {
+                val nearer = BloodScope.variables(mention).takeWhile { it.name != name }
+                if (nearer.any { it in all }) conflicts.putValue(mention, "$name would be the renamed variable here")
+            } else if (targets.any { it in all }) {
+                val nearer = BloodScope.variables(mention).takeWhile { it !in all }
+                if (nearer.any { it.name == name }) conflicts.putValue(mention, "There is another $name here")
+            }
+        }
     }
 
     override fun findReferences(element: PsiElement, searchScope: SearchScope, searchInCommentsAndStrings: Boolean): Collection<PsiReference> =

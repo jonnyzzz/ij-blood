@@ -28,6 +28,9 @@ class BloodParser : PsiParser {
 
     private class Parsing(private val b: PsiBuilder) {
         private val closers = ArrayList<IElementType>()
+
+        /** How many brackets are open around members that are at the start of their lines, like the items around. */
+        private val unindented = ArrayList<Int>()
         private var depth = 0
 
         /** How many brackets are open around the head of an `if` or a `while`, where a `{` starts its block. */
@@ -62,6 +65,7 @@ class BloodParser : PsiParser {
             if (b.tokenType !== T.KEYWORD) return false
             val offset = b.currentOffset
             if (offset > 0 && b.originalText[offset - 1] != '\n') return false
+            if (unindented.lastOrNull() == closers.size && b.tokenText in MEMBER_WORDS) return false
             return when (b.tokenText) {
                 "pub", "priv" -> b.lookAhead(1).let { it === T.KEYWORD || it === T.IDENTIFIER }
                 "fn", "struct", "enum", "const", "namespace" -> b.lookAhead(1) === T.IDENTIFIER
@@ -277,11 +281,27 @@ class BloodParser : PsiParser {
             val marker = b.mark()
             advance()
             closers.add(closer)
+            // Has to be known before the first member is taken for an item that follows
+            if ((inside == Inside.ITEMS || inside == Inside.FIELDS) && b.currentOffset.let { it > 0 && b.originalText[it - 1] == '\n' }) unindented.add(closers.size)
             if (closer === T.RBRACE && inside == Inside.CODE) closureHead()
             while (!atClose()) run(inside) { false }
+            if (unindented.lastOrNull() == closers.size) unindented.removeLast()
             closers.removeLast()
             if (at(closer)) advance() else b.error("'${CLOSER_TEXT[closer]}' expected")
             marker.done(type)
+        }
+
+        /** The name of a test, in which `$` is only a sign. */
+        private fun plainString() {
+            val marker = b.mark()
+            var open = 0
+            do {
+                if (at(T.STRING_START)) open++
+                if (at(T.STRING_END)) open--
+                advance()
+            } while (open > 0 && !b.eof())
+            if (open > 0) b.error("The string has no end")
+            marker.done(E.STRING_LITERAL)
         }
 
         /** A string, whose holes hold code. */
@@ -360,7 +380,7 @@ class BloodParser : PsiParser {
                     header(Inside.ITEMS)
                 }
                 E.TEST -> {
-                    if (at(T.STRING_START)) string() else if (at(T.STRING)) advance()
+                    if (at(T.STRING_START)) plainString() else if (at(T.STRING)) advance()
                     if (at(T.LPAREN)) brackets(Inside.PARAMETERS, E.PARAMETERS)
                     header(Inside.CODE)
                 }
@@ -487,6 +507,22 @@ class BloodParser : PsiParser {
             }
         }
 
+        /** The `Map<u8, u8> = a` of a field or a parameter, up to the comma behind it, which isn't the one in the type. */
+        private fun typeAndValue() {
+            var angles = 0
+            var isType = true
+            expression {
+                if (at(T.EQ)) isType = false
+                if (isType) when (b.tokenType) {
+                    T.LT -> angles++
+                    T.GT -> angles--
+                    T.GT_GT -> angles -= 2
+                }
+                // While one types, the next field may follow an open `<`
+                at(T.COMMA) && (!isType || angles <= 0 || b.lookAhead(1) === T.IDENTIFIER && b.lookAhead(2) === T.COLON)
+            }
+        }
+
         /** A field or a variant. */
         private fun member(type: IElementType) {
             if (at(T.COMMA) || at(T.SEMICOLON)) return advance()
@@ -502,7 +538,7 @@ class BloodParser : PsiParser {
             advance()
             if (type === E.VARIANT && at(T.LBRACE)) brackets(Inside.FIELDS)
             // The next one may follow with only a line break
-            if (!atStatement()) expression { at(T.COMMA) }
+            if (!atStatement()) typeAndValue()
             marker.done(type)
         }
 
@@ -514,7 +550,7 @@ class BloodParser : PsiParser {
             pattern { at(T.COLON) || at(T.COMMA) || at(T.EQ) }
             if (at(T.COLON)) {
                 advance()
-                expression { at(T.COMMA) }
+                typeAndValue()
             } else if (!at(T.COMMA)) {
                 expression { at(T.COMMA) }
             }
@@ -759,6 +795,7 @@ class BloodParser : PsiParser {
 
         /** They may stand in front of `fn`, `struct` or `service`. */
         private val MARKS = setOf("linear", "shareable", "extern", "copy")
+        val MEMBER_WORDS = setOf("fn", "pub", "priv", "const")
         private val ITEM_WORDS = MARKS + setOf("trait", "service", "layer", "bundle", "type", "impl", "prop")
 
         private val PAIRS: Map<IElementType?, IElementType> =

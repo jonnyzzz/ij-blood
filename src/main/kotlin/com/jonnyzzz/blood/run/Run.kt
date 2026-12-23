@@ -25,6 +25,7 @@ import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessTerminatedListener
 import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.icons.AllIcons
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.options.SettingsEditor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Ref
@@ -72,6 +73,8 @@ class SourceRunConfiguration(project: Project, factory: ConfigurationFactory) : 
     }
 
     fun start(): ProcessHandler {
+        // What it runs, and the compiler that a package may ask for, are up to the project
+        if (!TrustedProjects.isProjectTrusted(project)) throw ExecutionException("This project isn't trusted. Trust it to run its code")
         val words = ParametersListUtil.parse(command)
         if (words.isEmpty()) throw ExecutionException("The command is empty")
         // The installer leaves the `PATH` to the user
@@ -137,21 +140,31 @@ class SourceLinks(private val project: Project, private val folder: String) : Fi
     override fun applyFilter(line: String, entireLength: Int): Filter.Result? {
         if (".blood:" !in line) return null
         val start = entireLength - line.length
-        val links = PLACE.findAll(line).mapNotNull { place ->
-            val (path, row, column) = place.destructured
+        val links = places(line).mapNotNull { (range, path, row, column) ->
             val file = try {
                 Path.of(folder).resolve(path)
             } catch (_: InvalidPathException) {
                 return@mapNotNull null
             }
             val source = LocalFileSystem.getInstance().findFileByNioFile(file) ?: return@mapNotNull null
-            val number = row.toIntOrNull() ?: return@mapNotNull null
-            Filter.ResultItem(start + place.range.first, start + place.range.last + 1, OpenFileHyperlinkInfo(project, source, number - 1, (column.toIntOrNull() ?: 1) - 1))
+            Filter.ResultItem(start + range.first, start + range.last + 1, OpenFileHyperlinkInfo(project, source, row - 1, column - 1))
         }.toList()
         return if (links.isEmpty()) null else Filter.Result(links)
     }
 
+    private data class Found(val range: IntRange, val path: String, val row: Int, val column: Int)
+
+    /** The path is read backwards from its end, since a line may be very long and have none. */
+    private fun places(line: String): Sequence<Found> = NUMBERS.findAll(line).mapNotNull { numbers ->
+        var first = numbers.range.first
+        while (first > 0 && numbers.range.first - first < MAX_PATH && line[first - 1].let { it.isLetterOrDigit() || it in "_./\\-" }) first--
+        if (first == numbers.range.first) return@mapNotNull null
+        val row = numbers.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+        Found(first..numbers.range.last, line.substring(first, numbers.range.first) + ".blood", row, numbers.groupValues[2].toIntOrNull() ?: 1)
+    }
+
     private companion object {
-        val PLACE = Regex("""([\w./\\-]+\.blood):(\d+)(?::(\d+))?""")
+        const val MAX_PATH = 4096
+        val NUMBERS = Regex("""\.blood:(\d+)(?::(\d+))?""")
     }
 }

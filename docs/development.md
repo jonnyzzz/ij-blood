@@ -29,8 +29,8 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 - **The compiler's errors don't use `ExternalAnnotator`.** The IDE asks one only after a change of the text, and not reliably after a save, even
   if one restarts the highlighting. `CheckTest` has the case.
 - **The compiler counts columns in characters**, and the IDE in UTF-16. `Diagnostic.range` converts them.
-- **`blood` runs only in trusted projects**, one check at a time, and with `BLOOD_TOOLCHAIN_AUTO=0`: a package can name a compiler version,
-  which `blood` would download by itself otherwise.
+- **`blood` runs only in trusted projects**, also for the run icons. What the plugin runs by itself has `BLOOD_TOOLCHAIN_AUTO=0`: a package
+  can name a compiler version, which `blood` would download otherwise, as it does for what the user runs. A project has one check at a time.
 - **Only `com.intellij.modules.platform` is a dependency**, so that the plugin loads in every IDE. Use no internal API. The Plugin
   Verifier reports one experimental one, `AdditionalLibraryRootsListener`, which has no replacement.
 - **The plugin's name and ID are both in `build.gradle.kts` and in `plugin.xml`.** The ID can't change after the first upload to Marketplace.
@@ -95,4 +95,6 @@ The window comes to the front once, for the list of completion. It leaves out Je
 - **After a change to a workflow or the build, rehearse:** `git push origin main:release-check`, and delete the branch after the run.
 - **Don't push workflow changes to `main` while a release or a rehearsal runs.** GitHub then refuses to create the release.
 - **`RELEASE_NOTES.md` has to start with the next version**, or the release stops at once. Update `change-notes` in `plugin.xml` with it.
-- **A published release can't be corrected** if releases are immutable. A fix needs the next version.
+- **Don't rehearse while a release waits to start.** GitHub keeps only one waiting run, and would drop the release.
+- **The files and the tag of a published release are final**, as releases are immutable. A fix needs the next version. Only the notes can
+  still be changed.

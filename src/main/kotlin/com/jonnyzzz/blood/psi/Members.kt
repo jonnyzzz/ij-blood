@@ -9,15 +9,19 @@ import com.jonnyzzz.blood.BloodTokens
 object Members {
     /** Beyond that, all have to be shown without a look at the code that declares them. */
     private const val MAX_PARSED = 400
+    private const val MAX_ALIASES = 20
 
     /** The fields and methods for the code behind `a.`, where `a` has this [type]. The first of a name hides the others. */
-    fun ofValue(type: BloodType, from: PsiElement): List<Place> {
+    fun ofValue(type: BloodType, from: PsiElement): List<Place> = ofValue(type, from, mutableSetOf())
+
+    /** Aliases may stand for each other, so it keeps those that it has [seen]. */
+    private fun ofValue(type: BloodType, from: PsiElement, seen: MutableSet<NamedElement>): List<Place> {
         val found = mutableListOf<Place>()
-        for (declaration in Types.declarations(type)) when (declaration.kind) {
+        for (declaration in Types.declarations(type)) if (seen.size < MAX_ALIASES && seen.add(declaration)) when (declaration.kind) {
             Kind.TYPE_PARAMETER -> BloodScope.bounds(declaration).forEach { found += DeclarationIndex.members(it.path, from.project) }
             Kind.TYPE_ALIAS -> {
                 found += DeclarationIndex.members(declaration.path, from.project)
-                Types.aliased(declaration)?.takeIf { it.name != type.name }?.let { found += ofValue(it, from) }
+                Types.aliased(declaration)?.let { found += ofValue(it, from, seen) }
             }
             else -> found += ofDeclaration(declaration, from)
         }
@@ -45,7 +49,7 @@ object Members {
     }
 
     private fun ofDeclaration(type: NamedElement, from: PsiElement): List<Place> =
-        DeclarationIndex.members(type.path, from.project) + DeclarationIndex.implemented(type.name.orEmpty(), from.project)
+        DeclarationIndex.members(type.path, from.project) + DeclarationIndex.implementedFor(type.path, from.project)
 
     /** What code in the namespace of [from] can use by its name alone. */
     fun around(from: PsiElement): List<Place> {

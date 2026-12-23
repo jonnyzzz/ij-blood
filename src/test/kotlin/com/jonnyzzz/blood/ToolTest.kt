@@ -1,14 +1,22 @@
 package com.jonnyzzz.blood
 
+import com.intellij.execution.ExecutionException
 import com.intellij.execution.actions.ConfigurationContext
+import com.intellij.execution.filters.OpenFileHyperlinkInfo
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.util.io.FileUtil
+import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.psi.PsiElement
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.jonnyzzz.blood.psi.NamedElement
 import com.jonnyzzz.blood.run.SourceLinks
 import com.jonnyzzz.blood.run.SourceRunConfiguration
 import com.jonnyzzz.blood.run.SourceRunMarkers
 import com.jonnyzzz.blood.tool.Diagnostic
 import com.jonnyzzz.blood.tool.LibrarySources
+import java.nio.file.Files
 
 /** What the plugin does with the `blood` command. `|` is where the user clicks. */
 class ToolTest : BasePlatformTestCase() {
@@ -45,12 +53,46 @@ class ToolTest : BasePlatformTestCase() {
         assertNull(command(open("q/a.blood", "namespace q\nfn |main() {}\n")))
     }
 
+    /** `blood` would take these for options. */
+    fun testNamesLikeOptions() {
+        myFixture.addFileToProject("p/package.blood", "Package { name: \"p\" }")
+        assertEquals("blood test ./-a.blood -k=-draft --exact in /p", command(open("p/-a.blood", "|test \"-draft\" { assert true }\n")))
+    }
+
+    /** What `blood` calls a test, which it is chosen by. */
+    fun testNamesOfTests() {
+        fun name(code: String) = PsiTreeUtil.findChildrenOfType(myFixture.configureByText("t.blood", "test $code { assert true }"), NamedElement::class.java).single().name
+        assertEquals("Ab", name("\"\\u{+0041}b\""))
+        assertEquals("xA", name("\"x\\x41\""))
+        assertEquals("\$TITLE \${HOME} \$5", name("\"\$TITLE \${HOME} $$5\""))
+        assertEquals("two \$HOME\n  lines", name("\"\"\"\n    two \$HOME\n      lines\n    \"\"\""))
+    }
+
+    fun testUntrustedProject() {
+        myFixture.addFileToProject("p/package.blood", "Package { name: \"p\" }")
+        val run = ConfigurationContext(open("p/main.blood", "namespace p\nfn |main() {}\n")).configuration!!.configuration as SourceRunConfiguration
+        run.command = "echo"
+        TrustedProjects.setProjectTrusted(project, false)
+        try {
+            assertThrows(ExecutionException::class.java) { run.start() }
+        } finally {
+            TrustedProjects.setProjectTrusted(project, true)
+        }
+    }
+
     fun testLinks() {
-        myFixture.addFileToProject("p/sub/a.blood", "")
-        val links = SourceLinks(project, "/src/p")
-        // Tests have their files in memory, where the links don't look
-        assertNull(links.applyFilter("at sub/a.blood:3:4\n", 20))
-        assertNull(links.applyFilter("nothing\n", 8))
+        val folder = FileUtil.createTempDirectory("links", null).toPath()
+        val file = Files.createDirectories(folder.resolve("sub")).resolve("a.blood")
+        Files.writeString(file, "one\ntwo\nthree\n")
+        assertNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(file))
+        val links = SourceLinks(project, folder.toString())
+        val line = "in no.blood:1:1 at sub/a.blood:3:4, and $file:2\n"
+        // The line is behind ten other characters
+        val found = links.applyFilter(line, line.length + 10)!!.resultItems
+        assertEquals(listOf("sub/a.blood:3:4", "$file:2"), found.map { line.substring(it.highlightStartOffset - 10, it.highlightEndOffset - 10) })
+        // The `ee` of `three`, and the start of `two`
+        assertEquals(listOf(11, 4), found.map { (it.hyperlinkInfo as OpenFileHyperlinkInfo).descriptor!!.offset })
+        for (none in listOf("nothing\n", "a.blood\n", "sub/a.blood:x\n", "sub/a.blood:99999999999\n", ".blood:1\n")) assertNull(none, links.applyFilter(none, none.length))
     }
 
     // The compiler's errors

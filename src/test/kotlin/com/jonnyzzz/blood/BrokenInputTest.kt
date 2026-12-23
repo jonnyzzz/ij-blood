@@ -164,4 +164,21 @@ class BrokenInputTest : BasePlatformTestCase() {
         assertEquals(listOf("The string has no end"), errors("fn f() { \"a }"))
         assertEquals(emptyList<String>(), errors("fn f() { let r#fn = \"\${g { x => x }}\" }"))
     }
+
+    /** Nobody has to indent what is in the braces. */
+    fun testUnindentedMembers() {
+        for (code in listOf("trait T {\nfn read(x: Self);\nfn go(x: Self);\n}\nfn next() {}\n", "impl T for A {\npub fn read(x: Self) {}\n}\n", "struct A {\npub x: u8\npriv y: u8\n}\n")) {
+            val file = myFixture.configureByText("a.blood", code)
+            assertEmpty(code, PsiTreeUtil.findChildrenOfType(file, PsiErrorElement::class.java))
+        }
+    }
+
+    fun testCommasInTypes() {
+        fun names(code: String) = PsiTreeUtil.findChildrenOfType(myFixture.configureByText("a.blood", code), NamedElement::class.java).map { it.name }
+        assertEquals(listOf("H", "a", "b"), names("struct H { a: Pair<u8, u8>, b: Map<u8, Vec<Pair<u8, u8>>> }"))
+        assertEquals(listOf("f", "a", "b"), names("fn f(a: Pair<u8, u8>, b: u8) {}"))
+        assertEquals(listOf("H", "a", "b"), names("struct H { a: bool = 1 < 2, b: u8 }"))
+        // One that isn't closed yet
+        assertEquals(listOf("H", "a", "b"), names("struct H { a: Pair<u8, b: u8 }"))
+    }
 }

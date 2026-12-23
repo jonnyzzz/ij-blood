@@ -1,6 +1,5 @@
 package com.jonnyzzz.blood.run
 
-import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.elementType
@@ -38,7 +37,7 @@ object Commands {
         val (root, path) = place(item) ?: return null
         val name = item.name ?: return null
         return when (item.kind) {
-            Kind.TEST -> Command("Test ${name.take(60)}", command("test", path, "-k", name, "--exact"), root)
+            Kind.TEST -> Command("Test ${name.take(60)}", command("test", path, *(if (name.startsWith("-")) arrayOf("-k=$name") else arrayOf("-k", name)), "--exact"), root)
             Kind.FUNCTION -> if (name == "main" && item.owners.isEmpty() && item.parent is BloodFile && item.container.isNotEmpty()) Command("Run ${item.path}", command("run", item.path), root) else null
             else -> null
         }
@@ -53,7 +52,7 @@ object Commands {
     private fun place(element: PsiElement): Pair<VirtualFile, String>? {
         val file = element.containingFile.originalFile.virtualFile ?: return null
         val root = Toolchain.root(file) ?: return null
-        return root to (VfsUtilCore.getRelativePath(file, root) ?: return null)
+        return root to (Toolchain.argument(file, root) ?: return null)
     }
 
     private fun command(vararg words: String) = ParametersListUtil.join("blood", *words)

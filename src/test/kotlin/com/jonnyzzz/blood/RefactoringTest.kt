@@ -57,4 +57,41 @@ class RefactoringTest : BasePlatformTestCase() {
             myFixture.checkResult(used.replace("|", ""))
         }
     }
+
+    private fun checkConflict(before: String, name: String) {
+        try {
+            checkRename(before, name, "")
+        } catch (_: ConflictsInTestsException) {
+            return myFixture.checkResult(before.replace("|", ""))
+        }
+        fail("Renamed: " + myFixture.editor.document.text)
+    }
+
+    /** The code would mean something else then. */
+    fun testRenameToUsedName() {
+        checkConflict("fn f(a|: u64) -> u64 { let b = 2; a + b }", "b")
+        checkConflict("fn f(b: u64) -> u64 { let a| = 2; a + b }", "b")
+        checkConflict("const LIMIT: u64 = 1\nfn f(a|: u64) -> u64 { a + LIMIT }", "LIMIT")
+        checkRename("fn f(a|: u64) -> u64 { { let b = 2; b }; a }", "b", "fn f(b: u64) -> u64 { { let b = 2; b }; b }")
+        checkRename("fn f(a|: P) -> u64 { a.b }\nfn g(b: u64) { b }", "b", "fn f(b: P) -> u64 { b.b }\nfn g(b: u64) { b }")
+    }
+
+    /** `$r#if` would be the variable `r`, and a text. */
+    fun testRenameInText() = checkRename("fn f(a|: u64) -> str { \"\$a, \${a}\" }", "r#if", "fn f(r#if: u64) -> str { \"\${r#if}, \${r#if}\" }")
+
+    /** The name of a test is a text, also with a dollar in it. */
+    fun testRenameLeavesNamesOfTests() =
+        checkRename("const TI|TLE: u64 = 1\ntest \"\$TITLE \${TITLE}\" { TITLE == 1 }", "OTHER", "const OTHER: u64 = 1\ntest \"\$TITLE \${TITLE}\" { OTHER == 1 }")
+
+    /** The package says by a text what it starts with. */
+    fun testEntry() {
+        myFixture.addFileToProject("package.blood", "Package { name: \"app\", entry: \"app.main\" }")
+        checkConflict("namespace app\nfn ma|in() {}\n", "start")
+        try {
+            checkDelete("namespace app\nfn ma|in() {}\n", "")
+            fail("The package starts with it, and it was deleted")
+        } catch (_: ConflictsInTestsException) {
+        }
+        checkDelete("namespace app\n\nfn ot|her() {}\n", "namespace app\n")
+    }
 }

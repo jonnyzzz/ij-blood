@@ -7,7 +7,9 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.SimplePersistentStateComponent
 import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
+import com.intellij.openapi.components.service
 import com.intellij.openapi.options.BoundConfigurable
+import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.bindSelected
@@ -29,6 +31,11 @@ class BloodSettings : SimplePersistentStateComponent<BloodSettings.Options>(Opti
 }
 
 class BloodConfigurable : BoundConfigurable("Blood") {
+    override fun apply() {
+        super.apply()
+        for (project in ProjectManager.getInstance().openProjects) if (!project.isDisposed) project.service<Checks>().settingsChanged()
+    }
+
     override fun createPanel(): DialogPanel = panel {
         val options = BloodSettings.instance.state
         row("Command:") {

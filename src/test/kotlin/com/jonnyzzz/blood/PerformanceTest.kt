@@ -9,6 +9,7 @@ import com.intellij.util.IdempotenceChecker
 import com.jonnyzzz.blood.psi.ReferenceElement
 import com.jonnyzzz.blood.psi.Types
 import com.jonnyzzz.blood.psi.targets
+import com.jonnyzzz.blood.run.SourceLinks
 import java.io.File
 
 /**
@@ -100,7 +101,7 @@ class PerformanceTest : BasePlatformTestCase() {
     private fun resolveLast(text: String, name: String): List<String?> {
         val last = PsiTreeUtil.findChildrenOfType(myFixture.configureByText("c.blood", text), ReferenceElement::class.java).last { it.text == name }
         var found: Result<List<String?>>? = null
-        val thread = Thread(null, { found = runCatching { ReadAction.compute<List<String?>, Throwable> { targets(last).map { it.path } } } }, "small stack", 512 * 1024)
+        val thread = Thread(null, { found = runCatching { ReadAction.computeBlocking<List<String?>, Throwable> { targets(last).map { it.path } } } }, "small stack", 512 * 1024)
         val start = System.nanoTime()
         thread.start()
         thread.join()
@@ -123,5 +124,24 @@ class PerformanceTest : BasePlatformTestCase() {
         resolveLast(types + aliases + "fn g(b: B1) { b.f() }\n", "f")
         // Each stands for the other
         assertEquals(emptyList<String>(), resolveLast(types + "type C = D\ntype D = C\nfn g(c: C) { c.zz() }\n", "zz"))
+    }
+
+    /** A name that is no variable is looked for among all the variables. */
+    fun testManyVariablesAndCalls() {
+        val text = "fn work() {}\nfn f() {\n" + (1..5000).joinToString("") { "    let x$it = 0\n" } + "    work()\n".repeat(5000) + "}\n"
+        myFixture.configureByText("c.blood", text)
+        val start = System.nanoTime()
+        myFixture.doHighlighting()
+        val time = (System.nanoTime() - start) / 1_000_000
+        println("Highlighted many variables and calls: $time ms")
+        assertTrue("$time ms", time < 5_000)
+    }
+
+    fun testLongLineWithoutPlace() {
+        val line = "a".repeat(200_000) + ".blood:x\n"
+        val start = System.nanoTime()
+        assertNull(SourceLinks(project, "/").applyFilter(line, line.length))
+        val time = (System.nanoTime() - start) / 1_000_000
+        assertTrue("$time ms", time < 1_000)
     }
 }

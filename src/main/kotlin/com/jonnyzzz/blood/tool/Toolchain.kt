@@ -5,6 +5,7 @@ import com.intellij.execution.process.CapturingProcessHandler
 import com.intellij.execution.process.ProcessOutput
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.util.SystemInfo
+import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.util.EnvironmentUtil
 import java.io.File
@@ -35,6 +36,9 @@ object Toolchain {
     /** The folder of the package with [file], where `blood` keeps its data. */
     fun root(file: VirtualFile): VirtualFile? =
         generateSequence(if (file.isDirectory) file else file.parent) { it.parent }.firstOrNull { it.findChild("package.blood") != null }
+
+    /** The path of [file] from [root], which can't be taken for an option. */
+    fun argument(file: VirtualFile, root: VirtualFile): String? = VfsUtilCore.getRelativePath(file, root)?.let { if (it.startsWith("-")) "./$it" else it }
 
     /** Runs it without the download of another version, which a package may ask for: only a command of the user may do that. */
     fun run(command: Path, folder: Path, arguments: List<String>, timeout: Int, indicator: ProgressIndicator? = null): ProcessOutput {

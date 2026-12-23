@@ -10,25 +10,36 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: publish
 
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  VERSION: ${{ inputs.version }}
+
 jobs:
-  publish:
+  upload:
     name: Publish ${{ inputs.version }}
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      VERSION: ${{ inputs.version }}
     steps:
       - name: Download the release
         run: |
           [[ "$VERSION" =~ ^1\.[0-9]+$ ]] || { echo "::error::Give a version such as 1.141"; exit 1; }
+          # Not a draft, which may be a rehearsal or lack files
+          [ "$(gh release view "v$VERSION" --json isDraft,isImmutable --jq '.isDraft == false and .isImmutable')" = true ] || { echo "::error::v$VERSION isn't a published, immutable release"; exit 1; }
           gh release download "v$VERSION" --pattern "ij-blood-$VERSION.zip"
+          unzip -q "ij-blood-$VERSION.zip" -d plugin
+          unzip -p "plugin/ij-blood/lib/ij-blood-$VERSION.jar" META-INF/plugin.xml > plugin.xml
+          grep -F "<version>$VERSION</version>" plugin.xml
+          grep -F "<id>com.jonnyzzz.blood</id>" plugin.xml
       - name: Upload it to JetBrains Marketplace
         env:
           MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
@@ -39,5 +50,13 @@ jobs:
             --form-string xmlId=com.jonnyzzz.blood \
             --form "file=@ij-blood-$VERSION.zip" \
             https://plugins.jetbrains.com/api/updates/upload
-      - name: Mark the GitHub release as the latest
-        run: gh release edit "v$VERSION" --prerelease=false --latest
+
+  # On its own, since Marketplace takes a version only once: if this fails, "Re-run failed jobs" does only this again
+  latest:
+    name: Mark the GitHub release as the latest
+    needs: upload
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - run: gh release edit "v$VERSION" --prerelease=false --latest

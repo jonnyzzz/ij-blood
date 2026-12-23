@@ -15,6 +15,11 @@ concurrency:
   group: release-of-the-plugin
   cancel-in-progress: false
 
+defaults:
+  run:
+    # With pipefail, so that a failed download can't end as an empty text
+    shell: bash
+
 jobs:
   version:
     name: Choose the version
@@ -69,6 +74,8 @@ jobs:
       - name: Create a draft of the release
         id: create
         run: |
+          # The version was free when the build started
+          if git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY" "refs/tags/v$VERSION"; then echo "::error::There is a tag v$VERSION already"; exit 1; fi
           gh release create "v$VERSION" "dist/ij-blood-$VERSION.zip" plugin/ij-blood/{EULA,LICENSE,NOTICE}.md \
             --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md --draft
       - name: Check that the draft has all files
@@ -81,6 +88,7 @@ jobs:
         if: github.event_name != 'push'
         run: |
           gh release edit "v$VERSION" --draft=false --prerelease
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" = "$GITHUB_SHA" ] || { echo "::error::The tag v$VERSION isn't at the commit that was built"; exit 1; }
           if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq .immutable)" != true ]; then
             echo "::warning::This release can still be changed. Turn on Settings | General | Releases | Enable release immutability."
           fi
@@ -95,6 +103,7 @@ jobs:
             echo "::error::The workflows on $DEFAULT_BRANCH have changed since this run started, so GitHub may have refused the release. Start a new run: it will use version $VERSION too."
           fi
       - name: Delete the draft if it wasn't published
-        if: always() && steps.create.outcome == 'success'
+        # Also after a failed upload, which leaves a draft without some of its files
+        if: always() && steps.create.outcome != 'skipped'
         run: |
-          if [ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft)" = true ]; then gh release delete "v$VERSION" --yes; fi
+          if [ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft || true)" = true ]; then gh release delete "v$VERSION" --yes; fi

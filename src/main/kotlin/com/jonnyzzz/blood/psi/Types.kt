@@ -194,7 +194,7 @@ object Types {
     fun result(function: PsiElement): PsiElement? = next(function.node.findChildByType(BloodTokens.ARROW)?.psi)
 
     /** Where the types of a function's parameters start, by its patterns. */
-    private fun parameterTypes(function: PsiElement): List<PsiElement?> =
+    internal fun parameterTypes(function: PsiElement): List<PsiElement?> =
         function.children.firstOrNull { it.elementType === BloodElements.PARAMETERS }?.children.orEmpty().filter { it.elementType === BloodElements.PATTERN }
             .map { pattern -> next(pattern).takeIf { it.elementType === BloodTokens.COLON }?.let(::next) }
 
