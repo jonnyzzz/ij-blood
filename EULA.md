@@ -37,7 +37,8 @@ under the Apache License. Your rights to use, copy, modify, and distribute them 
 its conditions.
 
 2.2. **Relation to this EULA.** This EULA takes away none of those rights. If it conflicts with the Apache License about
-them, the Apache License controls. The Source Code is licensed under the Apache License alone.
+them, the Apache License controls. This EULA adds no conditions to the Source Code. The parts of
+the Plugin and the Source Code that [NOTICE.md](NOTICE.md) names as the work of others stay under their own licenses.
 
 2.3. **Lawful use.** You are responsible for using the Plugin in line with applicable laws and the rights of third parties.
 
@@ -54,9 +55,11 @@ wrong. Use Blood's own tools to check Your code.
 responsible for reviewing the changes, and for backups and version control. The Developer does not provide data recovery.
 
 3.3. **It runs Blood.** The Plugin runs the `blood` command that You have installed. It does so by itself, in projects that You
-trust, to check files that You open or save and to read the standard library, and it runs a program or a test when You ask for it.
-That command is the work of others and not part of the Plugin. It writes files of its own next to Your code, and programs and tests
-run with Your rights. You can turn off the checks and the standard library in the settings.
+trust, to check the files that are open when they or others are opened, saved or loaded again, and to read the standard library, of
+which the IDE keeps a copy in its cache. It runs a program or a test when You ask for it. That command is the work of others and not
+part of the Plugin. It writes files of its own, such as next to Your code, it may download another version of itself if Your project
+asks for one and You run a program or a test, and what You run has Your rights. You can turn off the checks and the standard library in
+the settings.
 
 3.4. **No data collection.** The Plugin sends no data to the Developer. The IDE, JetBrains Marketplace, and GitHub are services
 of others, with their own terms and privacy policies.

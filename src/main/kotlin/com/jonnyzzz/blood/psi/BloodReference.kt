@@ -18,6 +18,7 @@ import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodTokens
 import com.jonnyzzz.blood.BloodWords
+import java.lang.ref.Reference
 
 /** Finds what a name means. Types are inferred only in simple cases, so a method may have several targets, and it is soft. */
 class BloodReference(element: ReferenceElement) : PsiPolyVariantReferenceBase<PsiElement>(element, wholeRange(element), true) {
@@ -33,6 +34,8 @@ class BloodReference(element: ReferenceElement) : PsiPolyVariantReferenceBase<Ps
 
     override fun handleElementRename(newElementName: String): PsiElement {
         val leaf = element.firstChild
+        // `$r#if` in a text would be the variable `r`
+        if (element.prevSibling.elementType === BloodTokens.HOLE_NAME && newElementName.startsWith("r#")) return replaceHole(element, newElementName)
         if (isShorthand(element)) replaceName(leaf, "${leaf.text}: $newElementName", BloodElements.PATTERN) else replaceName(leaf, newElementName)
         return element
     }
@@ -41,7 +44,7 @@ class BloodReference(element: ReferenceElement) : PsiPolyVariantReferenceBase<Ps
 /**
  * What `a.b().c` means depends on `a.b()`, and that on `a`, which may be a variable that depends on others. Thousands of these would
  * overflow the stack. But all of them are further up in the function, so past [LIMIT] they are found from the top on, and each finds
- * those before it in the IDE's cache.
+ * those before it in the IDE's cache. The cache forgets a reference that nobody else has, so they are kept until then.
  */
 private object Nesting {
     private const val LIMIT = 20
@@ -50,17 +53,21 @@ private object Nesting {
     fun <T> within(element: PsiElement, find: () -> T): T {
         val before = depth.get()
         depth.set(before + 1)
+        val kept = ArrayList<BloodReference>()
         try {
             if (before == LIMIT) {
                 val declaration = generateSequence(element) { it.parent }.first { it.parent is BloodFile || it.parent == null }
                 for (earlier in SyntaxTraverser.psiTraverser(declaration).filter(ReferenceElement::class.java)) {
                     if (earlier === element) break
                     ProgressManager.checkCanceled()
-                    (earlier.reference as BloodReference).multiResolve(false)
+                    val reference = earlier.reference as BloodReference
+                    kept.add(reference)
+                    reference.multiResolve(false)
                 }
             }
             return find()
         } finally {
+            Reference.reachabilityFence(kept)
             depth.set(before)
         }
     }
@@ -82,6 +89,8 @@ internal fun targets(element: PsiElement?): List<NamedElement> =
 
 object BloodScope {
     private const val MAX_CHOICES = 8
+    private const val MAX_PATH = 100
+    private const val MAX_ARGUMENTS = 100
     private const val MAX_ALIASES = 20
 
     fun resolve(element: ReferenceElement): List<PsiElement> {
@@ -98,7 +107,7 @@ object BloodScope {
         if (before.elementType === BloodTokens.DOT) {
             val dot = before!!
             if (isLeading(dot)) return variants(dot, name)
-            return behindDot(element, dot, name)
+            return fitting(behindDot(element, dot, name), element)
         }
         if (next(element).elementType === BloodTokens.COLON) label(element, name)?.let { return it }
         return unqualified(element, name)
@@ -119,7 +128,7 @@ object BloodScope {
     // Names with nothing in front
 
     private fun unqualified(element: PsiElement, name: String): List<PsiElement> {
-        variables(element).firstOrNull { it.name == name }?.let { return listOf(it) }
+        variable(element, name)?.let { return listOf(it) }
         if (name in BloodWords.PRIMITIVES) return emptyList()
         return byPath(listOf(name), element)
     }
@@ -148,6 +157,14 @@ object BloodScope {
 
     // Names behind a dot
 
+    /** A type may have a field and a function of the same name: `a.size` is the field, and `a.size()` calls the function. */
+    private fun fitting(found: List<PsiElement>, element: PsiElement): List<PsiElement> {
+        if (found.size < 2) return found
+        val isCall = isCalled(element)
+        val (functions, others) = found.partition { (it as? NamedElement)?.kind == Kind.FUNCTION }
+        return if (functions.isEmpty() || others.none { (it as? NamedElement)?.kind == Kind.FIELD }) found else if (isCall) functions else others
+    }
+
     private fun behindDot(element: ReferenceElement, dot: PsiElement, name: String): List<PsiElement> {
         val before = back(dot)!!
         if (before.elementType === BloodTokens.KEYWORD && before.text == "Self") return Types.own(before)?.let { member(it, name, element) }.orEmpty()
@@ -155,6 +172,8 @@ object BloodScope {
         if (qualifier is ReferenceElement) {
             val path = pathTo(qualifier)
             if (path != null && !isVariable(path.first())) {
+                // Each of its names would make a text of all before it
+                if (path.size > MAX_PATH) return emptyList()
                 byPath(path.map { plainName(it.text) } + name, element).let { if (it.isNotEmpty()) return it }
                 for (owner in targets(qualifier)) {
                     if (owner.kind == Kind.NAMESPACE) continue
@@ -172,6 +191,25 @@ object BloodScope {
         val type = Types.of(before)
         if (type != null) return member(type, name, element).ifEmpty { ofTraits(name, element) }
         return guess(name, element)
+    }
+
+    /** Whether arguments follow, maybe behind type arguments: `a<b, c>(..)`, and not `a < b`. */
+    private fun isCalled(element: PsiElement): Boolean {
+        var part = next(element)
+        if (part.elementType === BloodTokens.LT) {
+            var angles = 0
+            for (step in 0..MAX_ARGUMENTS) {
+                when (part.elementType) {
+                    BloodTokens.LT -> angles++
+                    BloodTokens.GT -> angles--
+                    BloodTokens.GT_GT -> angles -= 2
+                    null, BloodTokens.OPERATOR, BloodTokens.SEMICOLON, BloodTokens.EQ, BloodTokens.KEYWORD -> return false
+                }
+                part = next(part)
+                if (angles <= 0) break
+            }
+        }
+        return part.elementType === BloodElements.BLOCK && part?.firstChild.elementType === BloodTokens.LPAREN
     }
 
     /** Fields and functions of types with that name, if only a few may be meant. */
@@ -194,7 +232,7 @@ object BloodScope {
         }
     }
 
-    private fun isVariable(name: PsiElement): Boolean = plainName(name.text).let { text -> variables(name).any { it.kind == Kind.BINDING && it.name == text } }
+    private fun isVariable(name: PsiElement): Boolean = variable(name, plainName(name.text))?.kind == Kind.BINDING
 
     /** What a value of [type] has as [name]. Aliases may stand for each other, so it follows only so many: [depth] counts them. */
     internal fun member(type: BloodType, name: String, from: PsiElement, depth: Int = 0): List<NamedElement> {
@@ -207,7 +245,7 @@ object BloodScope {
                 else -> {
                     val own = declaration.path
                     elements(DeclarationIndex.at(Paths.join(own, name), from.project), from)
-                        .ifEmpty { elements(DeclarationIndex.implemented(own.substringAfterLast('.'), from.project).filter { it.declaration.name == name }, from) }
+                        .ifEmpty { elements(DeclarationIndex.implementedFor(own, from.project) { it.name == name }, from) }
                 }
             }
             if (found.isNotEmpty()) return found
@@ -270,11 +308,12 @@ object BloodScope {
         if (back(element).elementType.let { it !== BloodTokens.COMMA && it !== BloodTokens.LPAREN }) return null
         if (block.firstChild.elementType !== BloodTokens.LPAREN) return null
         val callee = Types.callee(block) ?: return null
-        return targets(callee).flatMap { target -> if (target.kind == Kind.FUNCTION) parameters(target).filter { it.name == name } else listOfNotNull(fieldsByName(target)[name]) }
+        return targets(callee).flatMap { target ->
+            // All labels together are the last argument, and each is a field of it
+            val owners = if (target.kind == Kind.FUNCTION) Types.at(Types.parameterTypes(target).lastOrNull())?.let(Types::declarations).orEmpty() else listOf(target)
+            owners.mapNotNull { fieldsByName(it)[name] }
+        }
     }
-
-    internal fun parameters(function: PsiElement): List<NamedElement> =
-        function.children.firstOrNull { it.elementType === BloodElements.PARAMETERS }?.children.orEmpty().filter { it.elementType === BloodElements.PATTERN }.flatMap(::bindings)
 
     // Variables
 
@@ -301,12 +340,62 @@ object BloodScope {
         }
     }
 
+    /**
+     * The nearest of the [variables] with this [name]. A function may have thousands of others, and thousands of mentions, so it
+     * doesn't go over all of them.
+     */
+    fun variable(element: PsiElement, name: String): NamedElement? {
+        var child = element
+        while (child !is BloodFile) {
+            val owner = child.parent ?: return null
+            if (owner is BloodFile) return null
+            val same = bindingsByName(owner)[name]
+            if (same != null) {
+                val offset = child.textRange.startOffset
+                val end = same.binarySearch { it.first.textRange.startOffset.compareTo(offset) }.let { if (it < 0) -it - 1 else it }
+                for ((scope, binding) in same.subList(0, end).asReversed()) {
+                    if (scope.elementType === BloodElements.TYPE_PARAMETER || scope.elementType === BloodElements.COMPREHENSION) continue
+                    if (scope.elementType !== BloodElements.PATTERN || !isDeclaredFor(scope, child)) return binding
+                }
+                if (owner is NamedElement || owner.elementType === BloodElements.IMPL) same.firstOrNull { it.first.elementType === BloodElements.TYPE_PARAMETER }?.let { return it.second }
+                if (owner.elementType === BloodElements.BLOCK && child.elementType !== BloodElements.COMPREHENSION && owner.firstChild.elementType === BloodTokens.LBRACKET) {
+                    same.firstOrNull { it.first.elementType === BloodElements.COMPREHENSION }?.let { return it.second }
+                }
+            }
+            child = owner
+        }
+        return null
+    }
+
+    /** The first binding of each name in each of the scopes in [owner], with that scope, in their order. */
+    private fun bindingsByName(owner: PsiElement): Map<String, List<Pair<PsiElement, NamedElement>>> {
+        if (scopesIn(owner).isEmpty()) return emptyMap()
+        return CachedValuesManager.getCachedValue(owner) {
+            val found = HashMap<String, MutableList<Pair<PsiElement, NamedElement>>>()
+            for (scope in scopesIn(owner)) {
+                val bindings = when (scope.elementType) {
+                    BloodElements.PATTERN -> bindings(scope)
+                    BloodElements.LET, BloodElements.COMPREHENSION -> firstPattern(scope)?.let(::bindings).orEmpty()
+                    BloodElements.PARAMETERS -> scope.children.filter { it.elementType === BloodElements.PATTERN }.flatMap(::bindings)
+                    BloodElements.TYPE_PARAMETER -> listOf(scope as NamedElement)
+                    else -> emptyList()
+                }
+                for (binding in bindings) {
+                    val same = found.getOrPut(binding.name ?: continue) { ArrayList(1) }
+                    if (same.lastOrNull()?.first !== scope) same.add(scope to binding)
+                }
+            }
+            CachedValueProvider.Result.create(found, owner.containingFile)
+        }
+    }
+
     /** The `x` of `let x = a` and of `for x in a` isn't in scope in `a`. */
     private fun isDeclaredFor(pattern: PsiElement, code: PsiElement): Boolean {
         val owner = pattern.parent
+        // First, as a function may have thousands of parameters
+        if (owner.elementType !== BloodElements.LET && owner.elementType !== BloodElements.COMPREHENSION) return false
         if (firstPattern(owner) !== pattern) return false
         if (owner.elementType === BloodElements.LET) return true
-        if (owner.elementType !== BloodElements.COMPREHENSION) return false
         return generateSequence(next(pattern)) { next(it) }.takeWhile { it.textRange.startOffset < code.textRange.startOffset }.none { it.elementType === BloodTokens.KEYWORD && it.text == "if" }
     }
 

@@ -124,7 +124,7 @@ class BloodAnnotator : Annotator {
             else -> BloodColors.FIELD
         }
         if (sign.elementType === BloodTokens.COLON && text[0].isLowerCase()) return BloodColors.FIELD
-        return BloodScope.variables(parent).firstOrNull { it.name == text }?.let(::variableColor) ?: nameColor(text, isCalled)
+        return BloodScope.variable(parent, text)?.let(::variableColor) ?: nameColor(text, isCalled)
     }
 
     private fun nameColor(text: String, isCalled: Boolean): TextAttributesKey? = when {

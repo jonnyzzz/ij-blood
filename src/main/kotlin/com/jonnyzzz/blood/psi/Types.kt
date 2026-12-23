@@ -28,6 +28,7 @@ class BloodType(val name: String, val mention: PsiElement?, val arguments: List<
 /** Finds the types of values, where that takes no more than to follow declarations. */
 object Types {
     private const val MAX_DEPTH = 12
+    private const val MAX_LISTS = 5
 
     // Types in the code
 
@@ -194,7 +195,7 @@ object Types {
     fun result(function: PsiElement): PsiElement? = next(function.node.findChildByType(BloodTokens.ARROW)?.psi)
 
     /** Where the types of a function's parameters start, by its patterns. */
-    private fun parameterTypes(function: PsiElement): List<PsiElement?> =
+    internal fun parameterTypes(function: PsiElement): List<PsiElement?> =
         function.children.firstOrNull { it.elementType === BloodElements.PARAMETERS }?.children.orEmpty().filter { it.elementType === BloodElements.PATTERN }
             .map { pattern -> next(pattern).takeIf { it.elementType === BloodTokens.COLON }?.let(::next) }
 
@@ -340,7 +341,7 @@ object Types {
     // What the code around expects
 
     /** The types that a value that starts with [first] may be of, the likeliest first. */
-    fun expected(first: PsiElement): Sequence<BloodType> = sequence {
+    fun expected(first: PsiElement, lists: Int = 0): Sequence<BloodType> = sequence {
         val outer = generateSequence(first.parent) { it.parent }.takeWhile { it !is BloodFile }
         val pattern = outer.firstOrNull { it.elementType === BloodElements.PATTERN || it is NamedElement }
         if (pattern.elementType === BloodElements.PATTERN) {
@@ -353,6 +354,11 @@ object Types {
         }
         val before = back(first)
         val owner = first.parent
+        // `[.A, .B]`
+        if (owner.elementType === BloodElements.BLOCK && owner.firstChild.elementType === BloodTokens.LBRACKET && before.elementType.let { it === BloodTokens.LBRACKET || it === BloodTokens.COMMA }) {
+            if (lists < MAX_LISTS) expected(owner, lists + 1).filter { it.name == BloodType.SLICE || it.name == "Vec" }.forEach { list -> list.argument()?.let { yield(it) } }
+            return@sequence
+        }
         when (before.elementType) {
             BloodTokens.OPERATOR -> if (before!!.text in COMPARING) of(back(before))?.let { yield(it) }
             BloodTokens.EQ -> {

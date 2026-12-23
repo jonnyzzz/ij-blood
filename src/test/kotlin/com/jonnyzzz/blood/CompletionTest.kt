@@ -94,4 +94,11 @@ class CompletionTest : BasePlatformTestCase() {
         for (code in listOf("fn f() { \"a|\" }", "// a|", "fn f() { 'a|' }")) assertDoesntContain(offered(code), "match", "Vec", "std")
         assertContainsElements(offered("fn f(first: u8) { \"\${|}\" }"), "first")
     }
+
+    fun testAliasesOfEachOther() = check("namespace a\ntype A = B\ntype B = C\ntype C = B\nfn f(a: A) { a.<caret> }")
+
+    fun testImplementationsOfOtherTypes() {
+        myFixture.addFileToProject("other.blood", "namespace a\nstruct Item {}\nimpl Read for Item { fn go(x: Self) {} }")
+        check("namespace b\nstruct Item { size: u8 }\nfn f(i: Item) { i.<caret> }", "size")
+    }
 }

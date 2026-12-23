@@ -36,6 +36,26 @@ class RefactoringTest : BasePlatformTestCase() {
         checkRename("struct P { x|: u8 }\nfn f(p: P) { let P { x } = p\n x + p.x }", "y", "struct P { y: u8 }\nfn f(p: P) { let P { y: x } = p\n x + p.y }")
     }
 
+    /** The braces are the block of the `if`, and no value of a type `MAX`. */
+    fun testRenameInHead() {
+        checkRename("const MA|X: u64 = 9\nfn f(x: u64) -> u64 { if x >= MAX { MAX } else { x } }", "TOP", "const TOP: u64 = 9\nfn f(x: u64) -> u64 { if x >= TOP { TOP } else { x } }")
+        checkRename("const MA|X: u64 = 9\nfn f(x: u64) { g(x, if x >= MAX { MAX } else { x }); while x < MAX { MAX } }", "TOP", "const TOP: u64 = 9\nfn f(x: u64) { g(x, if x >= TOP { TOP } else { x }); while x < TOP { TOP } }")
+    }
+
+    /** Only the compiler knows all that has to change then. */
+    fun testRenameOfImplementations() {
+        checkConflict("trait T { fn go|(x: Self); }\nstruct A {}\nimpl T for A { fn go(x: A) {} }", "run")
+        checkConflict("trait T { fn go(x: Self); }\nstruct A {}\nimpl T for A { fn go|(x: A) {} }", "run")
+        checkConflict("service S { fn go|(x: u8); }\nlayer L(): S { fn go(x: u8) {} }", "run")
+        checkConflict("service S { fn go(x: u8); }\nlayer L(): S { fn go|(x: u8) {} }", "run")
+    }
+
+    fun testRenameOfGuesses() {
+        val types = "struct A {}\nstruct B {}\nfn A.go|(a: A) {}\nfn B.go(b: B) {}\n"
+        checkConflict(types + "fn f(x: Unknown) { x.y.go() }", "run")
+        checkRename(types + "fn f(a: A, b: B) { a.go(); b.go() }", "run", types.replace("A.go|", "A.run") + "fn f(a: A, b: B) { a.run(); b.go() }")
+    }
+
     // Safe Delete
 
     private fun checkDelete(before: String, after: String) {
@@ -56,5 +76,42 @@ class RefactoringTest : BasePlatformTestCase() {
         } catch (_: ConflictsInTestsException) {
             myFixture.checkResult(used.replace("|", ""))
         }
+    }
+
+    private fun checkConflict(before: String, name: String) {
+        try {
+            checkRename(before, name, "")
+        } catch (_: ConflictsInTestsException) {
+            return myFixture.checkResult(before.replace("|", ""))
+        }
+        fail("Renamed: " + myFixture.editor.document.text)
+    }
+
+    /** The code would mean something else then. */
+    fun testRenameToUsedName() {
+        checkConflict("fn f(a|: u64) -> u64 { let b = 2; a + b }", "b")
+        checkConflict("fn f(b: u64) -> u64 { let a| = 2; a + b }", "b")
+        checkConflict("const LIMIT: u64 = 1\nfn f(a|: u64) -> u64 { a + LIMIT }", "LIMIT")
+        checkRename("fn f(a|: u64) -> u64 { { let b = 2; b }; a }", "b", "fn f(b: u64) -> u64 { { let b = 2; b }; b }")
+        checkRename("fn f(a|: P) -> u64 { a.b }\nfn g(b: u64) { b }", "b", "fn f(b: P) -> u64 { b.b }\nfn g(b: u64) { b }")
+    }
+
+    /** `$r#if` would be the variable `r`, and a text. */
+    fun testRenameInText() = checkRename("fn f(a|: u64) -> str { \"\$a, \${a}\" }", "r#if", "fn f(r#if: u64) -> str { \"\${r#if}, \${r#if}\" }")
+
+    /** The name of a test is a text, also with a dollar in it. */
+    fun testRenameLeavesNamesOfTests() =
+        checkRename("const TI|TLE: u64 = 1\ntest \"\$TITLE \${TITLE}\" { TITLE == 1 }", "OTHER", "const OTHER: u64 = 1\ntest \"\$TITLE \${TITLE}\" { OTHER == 1 }")
+
+    /** The package says by a text what it starts with. */
+    fun testEntry() {
+        myFixture.addFileToProject("package.blood", "Package { name: \"app\", entry: \"app.main\" }")
+        checkConflict("namespace app\nfn ma|in() {}\n", "start")
+        try {
+            checkDelete("namespace app\nfn ma|in() {}\n", "")
+            fail("The package starts with it, and it was deleted")
+        } catch (_: ConflictsInTestsException) {
+        }
+        checkDelete("namespace app\n\nfn ot|her() {}\n", "namespace app\n")
     }
 }

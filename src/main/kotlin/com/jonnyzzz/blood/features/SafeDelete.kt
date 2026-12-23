@@ -5,6 +5,7 @@ import com.intellij.openapi.module.Module
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import com.intellij.psi.search.searches.ReferencesSearch
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.elementType
 import com.intellij.refactoring.safeDelete.NonCodeUsageSearchInfo
 import com.intellij.refactoring.safeDelete.SafeDeleteProcessor
@@ -16,9 +17,20 @@ import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
 import com.jonnyzzz.blood.psi.implementedTrait
+import com.jonnyzzz.blood.psi.stringValue
+import com.jonnyzzz.blood.tool.Toolchain
 
 /** Not for a variable, whose value may matter, nor for a namespace, which has all that follows. */
 private fun isDeletable(element: PsiElement): Boolean = element is NamedElement && !element.kind.isLocal && element.kind != Kind.NAMESPACE
+
+/** Whether the package starts with it. `package.blood` has its path as a text, so that is no mention of it. */
+internal fun isEntry(element: PsiElement): Boolean {
+    if (element !is NamedElement || element.kind != Kind.FUNCTION) return false
+    val file = element.containingFile.originalFile.virtualFile ?: return false
+    val manifest = Toolchain.root(file)?.findChild("package.blood")?.let(element.manager::findFile) ?: return false
+    val path = element.path
+    return PsiTreeUtil.collectElements(manifest) { it.elementType === BloodElements.STRING_LITERAL }.any { stringValue(it.text) == path }
+}
 
 class SourceRefactoringSupport : RefactoringSupportProvider() {
     override fun isSafeDeleteAvailable(element: PsiElement): Boolean = isDeletable(element)
@@ -39,6 +51,7 @@ class SafeDelete : SafeDeleteProcessorDelegateBase() {
     }
 
     override fun findConflicts(element: PsiElement, allElementsToDelete: Array<out PsiElement>, usages: Array<out UsageInfo>, conflicts: MultiMap<PsiElement, String>) {
+        if (isEntry(element)) conflicts.putValue(element, "package.blood says that the package starts with ${(element as NamedElement).path}")
         val owner = element.parent?.parent ?: return
         val needed = when (owner.elementType) {
             BloodElements.IMPL -> "The trait ${implementedTrait(owner) ?: return}"

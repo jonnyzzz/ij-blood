@@ -28,7 +28,7 @@ or endorsed by [Anomaly](https://github.com/anomalyco/blood) or JetBrains.
 - The standard library of the Blood that you have installed, to navigate to, complete and read
 - The compiler's errors in the editor, each time a file is opened or saved
 - Icons in the gutter that run a `main` function or a test, with links in the output that lead to the code
-- Usage counts above functions and types, such as `3 usages`. A click lists them
+- Usage counts next to functions and types, such as `3 usages`. A click lists them
 - Safe Delete, which shows a declaration's usages first if there are any
 - Quick documentation, with the signature, the contract and the `///` comments
 - Go to Class and Go to Symbol, the structure view and breadcrumbs
@@ -41,7 +41,7 @@ or endorsed by [Anomaly](https://github.com/anomalyco/blood) or JetBrains.
 - The compiler's errors are those of the saved file. While you type, the plugin itself reports only broken syntax ([#3](https://github.com/jonnyzzz/ij-blood/issues/3)).
 - To check a file, the plugin runs `blood check`, which keeps its data in a folder `.blood` next to `package.blood` ([#5](https://github.com/jonnyzzz/ij-blood/issues/5)). Add that to your
   `.gitignore`. It runs only in projects that you trust, and you can turn it off in the settings.
-- Renaming a function of a trait doesn't rename it in the trait's implementations, nor the other way round ([#2](https://github.com/jonnyzzz/ij-blood/issues/2)).
+- Renaming a function of a trait doesn't rename it in the trait's implementations, nor the other way round. It warns then ([#2](https://github.com/jonnyzzz/ij-blood/issues/2)).
 - Blood has no formatter yet, so there is no Reformat Code ([#1](https://github.com/jonnyzzz/ij-blood/issues/1)). There is no Introduce Variable either ([#6](https://github.com/jonnyzzz/ij-blood/issues/6)).
 - The results of tests are shown as text, and not as a tree ([#7](https://github.com/jonnyzzz/ij-blood/issues/7)).
 
@@ -73,7 +73,7 @@ The code is [a small example](docs/screenshots/demo).
 
 ![Tests in Blood with green run icons, and the output of one that passed](docs/screenshots/run.png)
 
-<sub>Screenshots of JetBrains IDEs: Copyright © 2026 JetBrains s.r.o. IntelliJ IDEA and the IntelliJ IDEA logo
+<sub>Screenshots of IntelliJ IDEA: Copyright © 2026 JetBrains s.r.o. IntelliJ IDEA and the IntelliJ IDEA logo
 are trademarks of [JetBrains s.r.o.](https://www.jetbrains.com)</sub>
 
 ## Compatibility
@@ -94,6 +94,9 @@ The plugin depends only on the IntelliJ Platform, and needs version 2026.2 (buil
 ./gradlew verifyPlugin   # checks the plugin against the IDEs above
 ```
 
+The checksums of Android Studio are those for Linux and for macOS on ARM. Elsewhere, verify the plugin against one of the others, such as with
+`./gradlew verifyPlugin -PverifyIde=IntellijIdea-2026.3.2`.
+
 The lexer, the parser and the index can be tested on all of Blood's own sources, given a checkout of them:
 
 ```shell
@@ -102,7 +105,7 @@ The lexer, the parser and the index can be tested on all of Blood's own sources,
 
 The build uses JDK 21, which Gradle downloads if it finds none, but Gradle needs Java 17 or later to start.
 
-All that the build downloads has a fixed version and a checksum: the dependencies and the IDEs in
+What the build downloads has a fixed version and a checksum, except for the JDK: the dependencies and the IDEs in
 [verification-metadata.xml](gradle/verification-metadata.xml), Gradle in
 [gradle-wrapper.properties](gradle/wrapper/gradle-wrapper.properties), and the actions in the workflows by their commits.
 After changing a version, add the new checksums, and review what changed. This needs an empty Gradle home, since Gradle
@@ -135,8 +138,8 @@ GitHub Actions has four workflows:
   it is, and then marks the release as the latest.
 
 Publishing needs a permanent token from [My Tokens](https://plugins.jetbrains.com/author/me/tokens) in the repository
-secret `JETBRAINS_MARKETPLACE_TOKEN`. JetBrains Marketplace takes a plugin's first version only by hand, at
-[Upload plugin](https://plugins.jetbrains.com/plugin/add).
+secret `JETBRAINS_MARKETPLACE_TOKEN`. JetBrains Marketplace takes a plugin's first version only by hand, and has it as
+[plugin 37676](https://plugins.jetbrains.com/plugin/37676-blood-language).
 
 ## Contributing
 

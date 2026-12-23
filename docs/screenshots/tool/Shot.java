@@ -52,6 +52,7 @@ public class Shot implements StartupActivity.DumbAware {
     private static final int FRAME = 100;
 
     private final ExecutorService writer = Executors.newFixedThreadPool(3);
+    private volatile String unwritten;
     private Project project;
     private JFrame frame;
     private Path out;
@@ -78,7 +79,8 @@ public class Shot implements StartupActivity.DumbAware {
                 }
                 if (!captions.isEmpty()) Files.writeString(out.resolve("captions.txt"), captions);
                 writer.shutdown();
-                writer.awaitTermination(2, TimeUnit.MINUTES);
+                if (!writer.awaitTermination(2, TimeUnit.MINUTES)) throw new IllegalStateException("The pictures take too long");
+                if (unwritten != null) throw new IllegalStateException(unwritten);
                 if (!Files.exists(out.resolve("failed"))) Files.writeString(out.resolve("done"), "");
             } catch (Throwable problem) {
                 try { Files.writeString(out.resolve("failed"), String.valueOf(problem)); } catch (Exception ignored) { }
@@ -216,7 +218,13 @@ public class Shot implements StartupActivity.DumbAware {
     }
 
     private void write(BufferedImage image, File file) {
-        writer.submit(() -> ImageIO.write(image, "png", file));
+        writer.submit(() -> {
+            try {
+                if (!ImageIO.write(image, "png", file)) unwritten = file.toString();
+            } catch (Throwable problem) {
+                unwritten = file + ": " + problem;
+            }
+        });
     }
 
     /** The window, and all that is in windows of its own above it, such as the list of completion. */

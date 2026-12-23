@@ -2,13 +2,16 @@ package com.jonnyzzz.blood
 
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.testFramework.builders.EmptyModuleFixtureBuilder
 import com.intellij.testFramework.fixtures.CodeInsightFixtureTestCase
 import com.intellij.testFramework.fixtures.impl.CodeInsightTestFixtureImpl
-import com.intellij.testFramework.builders.EmptyModuleFixtureBuilder
 import com.jonnyzzz.blood.tool.BloodSettings
+import com.jonnyzzz.blood.tool.Checks
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -90,5 +93,37 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         val ran = Path.of(myFixture.tempDirPath, "ran")
         PlatformTestUtil.waitWithEventsDispatching("It didn't run", { Files.exists(ran) }, 20)
         assertEmpty(shown())
+    }
+
+    /** A check that ends after its file was closed has nowhere to show what it found. */
+    fun testClosedFile() {
+        if (SystemInfo.isWindows) return
+        stub("touch ran; while [ ! -e go ]; do sleep 0.05; done; $compiler")
+        open()
+        val file = myFixture.file.virtualFile
+        fun path(name: String) = Path.of(myFixture.tempDirPath, name)
+        PlatformTestUtil.waitWithEventsDispatching("It didn't run", { Files.exists(path("ran")) }, 20)
+        val checks = project.service<Checks>()
+        FileEditorManager.getInstance(project).closeFile(file)
+        Files.writeString(path("go"), "")
+        PlatformTestUtil.waitWithEventsDispatching("It didn't end", { !checks.isBusy }, 20)
+        assertEmpty(checks.problems(file))
+    }
+
+    fun testTurnedOff() {
+        if (SystemInfo.isWindows) return
+        stub(compiler)
+        open()
+        waitFor(listOf(error))
+        try {
+            BloodSettings.instance.state.isCheckedOnSave = false
+            project.service<Checks>().settingsChanged()
+            waitFor(emptyList())
+            BloodSettings.instance.state.isCheckedOnSave = true
+            project.service<Checks>().settingsChanged()
+            waitFor(listOf(error))
+        } finally {
+            BloodSettings.instance.state.isCheckedOnSave = true
+        }
     }
 }

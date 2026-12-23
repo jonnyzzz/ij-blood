@@ -112,7 +112,7 @@ if let lines = try? String(contentsOf: captionsFile, encoding: .utf8) {
             }
         }
     }
-    let title = card("Blood Language", ["A plugin for IntelliJ IDEA and other JetBrains IDEs", "Unofficial, free and open source"])
+    let title = card("Blood Language", ["A plugin for IntelliJ IDEA, Android Studio and other IntelliJ-based IDEs", "Unofficial, free and open source"])
     save(draw(1280, 720) { $0.draw(title, in: CGRect(x: 0, y: 0, width: 1280, height: 720)) }, still)
 
     // A new picture for each change of the window or of the caption

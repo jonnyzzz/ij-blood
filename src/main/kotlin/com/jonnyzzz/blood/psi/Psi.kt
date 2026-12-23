@@ -151,7 +151,12 @@ fun plainName(text: String): String = text.removePrefix("r#")
 /** What a string without holes means, as the names of tests need it. */
 fun stringValue(literal: String): String {
     if (literal.startsWith("r")) return literal.removePrefix("r").trim('#').removeSurrounding("\"")
-    val text = literal.removePrefix("\"").let { if (it.endsWith("\"")) it.dropLast(1) else it }
+    val text = if (literal.length >= 6 && literal.startsWith("\"\"\"") && literal.endsWith("\"\"\"")) {
+        // The last line says how far the others are indented
+        val lines = literal.substring(3, literal.length - 3).split('\n')
+        val indent = lines.last().takeIf { it.isBlank() }.orEmpty()
+        lines.drop(if (lines.first().isBlank()) 1 else 0).dropLast(if (lines.last().isBlank()) 1 else 0).joinToString("\n") { it.removePrefix(indent) }
+    } else literal.removePrefix("\"").let { if (it.endsWith("\"")) it.dropLast(1) else it }
     if ('\\' !in text && "$$" !in text) return text
     return ESCAPE.replace(text) { found ->
         when (val escape = found.value.drop(1)) {
@@ -162,14 +167,14 @@ fun stringValue(literal: String): String {
             "0" -> "\u0000"
             else -> when (escape[0]) {
                 'x' -> escape.drop(1).toInt(16).toChar().toString()
-                'u' -> escape.substring(2, escape.length - 1).toIntOrNull(16)?.takeIf(Character::isValidCodePoint)?.let(Character::toString) ?: found.value
+                'u' -> escape.substring(2, escape.length - 1).removePrefix("+").toIntOrNull(16)?.takeIf(Character::isValidCodePoint)?.let(Character::toString) ?: found.value
                 else -> escape
             }
         }
     }
 }
 
-private val ESCAPE = Regex("""\\x[0-9a-fA-F]{2}|\\u\{[0-9a-fA-F]+}|\\[^xu]|\$\$""")
+private val ESCAPE = Regex("""\\x[0-9a-fA-F]{2}|\\u\{\+?[0-9a-fA-F]+}|\\[^xu]|\$\$""")
 
 /** Puts [text] in the place of [leaf]. If it is more than a name, [inside] says what element it is the content of. */
 internal fun replaceName(leaf: PsiElement, text: String, inside: IElementType? = null) {
@@ -186,6 +191,18 @@ internal fun replaceName(leaf: PsiElement, text: String, inside: IElementType? =
         .dropWhile { it is PsiWhiteSpace }.dropLastWhile { it is PsiWhiteSpace }
     for (part in parts) whole.node.treeParent.addChild(part.node.copyElement(), whole.node)
     whole.node.treeParent.removeChild(whole.node)
+}
+
+/** Makes the `$a` of a text a `${..}` with [name] in it. Returns the new mention. */
+internal fun replaceHole(mention: PsiElement, name: String): PsiElement {
+    val file = PsiFileFactory.getInstance(mention.project).createFileFromText("a.blood", BloodFileType, "fn f() { \"\${$name}\" }")
+    val hole = PsiTreeUtil.collectElements(file) { it.elementType === BloodElements.BLOCK && it.parent.elementType === BloodElements.STRING_LITERAL }.first()
+    val text = mention.node.treeParent
+    val new = hole.node.copyElement()
+    text.addChild(new, mention.node)
+    text.removeChild(mention.prevSibling.prevSibling.node)
+    text.removeChild(mention.node)
+    return PsiTreeUtil.findChildOfType(new.psi, ReferenceElement::class.java)!!
 }
 
 internal fun wholeRange(element: PsiElement) = TextRange(0, element.textLength)
@@ -205,8 +222,9 @@ internal fun isShorthand(element: PsiElement): Boolean {
     return literalOwner(block) != null
 }
 
-/** The `Point` of `Point { x: 1 }`, or of `Point<u8> { x: 1 }`. */
+/** The `Point` of `Point { x: 1 }`, or of `Point<u8> { x: 1 }`, but not the `MAX` of `if x == MAX { x }`. */
 internal fun literalOwner(block: PsiElement): ReferenceElement? {
+    if (block.parent.elementType === BloodElements.CONTROL) return null
     val before = back(block)
     val owner = if (before.elementType === BloodTokens.GT || before.elementType === BloodTokens.GT_GT) behindArguments(before!!) else before
     return (owner as? ReferenceElement)?.takeIf { plainName(it.text).firstOrNull()?.isUpperCase() == true }

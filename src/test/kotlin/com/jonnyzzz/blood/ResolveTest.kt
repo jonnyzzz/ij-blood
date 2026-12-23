@@ -63,6 +63,20 @@ class ResolveTest : BasePlatformTestCase() {
         check("fn f() { <use>a\n let a = 1 }")
     }
 
+    /** `a < b` compares, and `a<b>()` calls. */
+    fun testFieldAndFunction() {
+        check("struct S { <def>size: u64 }\nfn S.size(s: S) -> u64 { s.<use>size }")
+        check("struct S { size: u64 }\nfn S.<def>size(s: S) -> u64 { s.<use>size() }")
+        check("struct S { size: u64 }\nfn S.<def>size(s: S) -> u64 { S.<use>size(s) }")
+        check("struct S { <def>size: u64 }\nfn S.size(s: S) -> u64 { if s.<use>size < 3 { 1 } else { 2 } }")
+        check("struct S { size: u64 }\nfn S.<def>size<T>(s: S) -> u64 { s.<use>size<u8>() }")
+    }
+
+    fun testLists() {
+        check("enum A { Json }\nenum B { <def>Json }\nfn f() { let a: [B] = [.Json, .<use>Json] }")
+        check("enum A { Json }\nenum B { <def>Json }\nfn g(a: [[B]]) {}\nfn f() { g([[.<use>Json]]) }")
+    }
+
     fun testControl() {
         check("fn f() { for <def>a in b { <use>a } }")
         check("fn f(<def>a: u8) { for a in <use>a {} }")
@@ -168,7 +182,9 @@ class ResolveTest : BasePlatformTestCase() {
     }
 
     fun testNamedArguments() {
-        check("namespace a\nfn move_to(<def>x: u8) {}\nfn f() { move_to(<use>x: 1) }")
+        // All labels together are the last argument, and each is a field of it
+        check("namespace a\nstruct Opts { <def>x: u8 }\nfn move_to(x: u8, opts: Opts) {}\nfn f() { move_to(1, <use>x: 2) }", others("x"))
+        check("namespace a\nfn move_to(x: u8) {}\nfn f() { move_to(<use>x: 1) }", others("x"))
         check("fn f(<def>x: u8) { P { a: <use>x } }")
     }
 
@@ -186,5 +202,17 @@ class ResolveTest : BasePlatformTestCase() {
         val file = myFixture.addFileToProject("two/b.blood", "namespace app\nfn main() { run() }")
         val found = targets(file.findElementAt(file.text.indexOf("run()"))!!.parent).single()
         assertEquals("two", found.containingFile.virtualFile.parent.name)
+    }
+
+    /** Two types may have the same name, and only one of them the trait. */
+    fun testImplementationsOfOtherTypes() {
+        val other = "namespace a\nstruct Item {}\nimpl Read for Item { fn go(x: Self) {} }"
+        check("namespace b\nstruct Item {}\nfn f(i: Item) { i.<use>go() }", other)
+        check("namespace a.c\nimpl Eq for Item { fn <def>same(x: Self) {} }\nfn f(i: Item) { i.<use>same() }", other)
+    }
+
+    fun testGenericFieldTypes() {
+        check("struct H { a: Pair<u8, <use>T>, b: u8 }\nstruct <def>T {}")
+        check("struct H { a: Map<u8, Vec<u8>>, <def>b: u8 }\nfn f(h: H) { h.<use>b }", others("b"))
     }
 }

@@ -55,7 +55,7 @@ class SourceCompletion : CompletionContributor() {
         val seen = mutableSetOf<String>()
         for (variable in BloodScope.variables(element)) {
             val name = variable.name ?: continue
-            if (seen.add(name)) result.addElement(PrioritizedLookupElement.withPriority(LookupElementBuilder.create(variable, name).withIcon(variable.kind.icon).withTypeText(variableType(variable), true), 30.0))
+            if (seen.add(name)) result.addElement(PrioritizedLookupElement.withPriority(lookup(variable, name), 30.0))
         }
         for (place in Members.around(element)) if (seen.add(place.declaration.name)) result.addElement(PrioritizedLookupElement.withPriority(lookup(place, element.manager), if (place.declaration.isPrelude) 5.0 else 10.0))
         for (name in DeclarationIndex.containersIn("", element.project)) if (name[0].isLowerCase() && seen.add(name)) result.addElement(LookupElementBuilder.create(name).withIcon(AllIcons.Nodes.Package))
@@ -98,6 +98,17 @@ class SourceCompletion : CompletionContributor() {
             result.addElement(PrioritizedLookupElement.withPriority(LookupElementBuilder.create(field, "${field.name}: ").withPresentableText(field.name!!).withIcon(field.kind.icon).withTypeText(Members.typeOf(field), true), 40.0))
         }
     }
+
+    /** The type may take long to find, so that comes later and only for what is on the screen. */
+    private fun lookup(variable: NamedElement, name: String): LookupElement =
+        LookupElementBuilder.create(variable, name).withIcon(variable.kind.icon).withExpensiveRenderer(object : LookupElementRenderer<LookupElement>() {
+            override fun renderElement(element: LookupElement, presentation: LookupElementPresentation) {
+                presentation.itemText = name
+                presentation.icon = variable.kind.icon
+                presentation.setTypeText(variableType(variable))
+                presentation.isTypeGrayed = true
+            }
+        })
 
     private fun variableType(variable: NamedElement): String? = if (variable.kind == Kind.BINDING) Types.ofNamed(variable)?.name?.takeIf { it[0].isLetter() } else null
 
