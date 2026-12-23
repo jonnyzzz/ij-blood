@@ -72,6 +72,13 @@ No test runs the real `blood`: the screenshot tool does.
 python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/distributions/ij-blood-1.0-dev.zip
 ```
 
+The video for YouTube, in 4K with captions, and its thumbnail come from `youtube.txt`. They are too big for the repository, so give it
+another folder:
+
+```shell
+python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/distributions/ij-blood-1.0-dev.zip docs/screenshots/tool/youtube.txt ~/Movies/ij-blood
+```
+
 The window comes to the front once, for the list of completion. It leaves out JetBrains Air, which has nothing to do with this plugin.
 **Give the IDE a folder for its settings before it starts**, as the script does. Else it offers to import those of the installed IDE, and opens its projects.
 

@@ -49,14 +49,16 @@ import javax.swing.Timer;
 
 /** Does what the script says, one line after the other, and saves pictures of the IDE's window. See make.py. */
 public class Shot implements StartupActivity.DumbAware {
-    private static final int WIDTH = 1280, HEIGHT = 800, SCALE = 2, FRAME = 125;
+    private static final int FRAME = 100;
 
     private final ExecutorService writer = Executors.newFixedThreadPool(3);
     private Project project;
     private JFrame frame;
     private Path out;
     private Timer recorder;
-    private int frames;
+    private long start;
+    private int width = 1280, height = 800, scale = 2;
+    private final StringBuilder captions = new StringBuilder();
 
     @Override
     public void runActivity(Project project) {
@@ -74,9 +76,10 @@ public class Shot implements StartupActivity.DumbAware {
                     String[] parts = line.split(" ", 2);
                     run(parts[0], parts.length > 1 ? parts[1] : "");
                 }
+                if (!captions.isEmpty()) Files.writeString(out.resolve("captions.txt"), captions);
                 writer.shutdown();
                 writer.awaitTermination(2, TimeUnit.MINUTES);
-                Files.writeString(out.resolve("done"), "");
+                if (!Files.exists(out.resolve("failed"))) Files.writeString(out.resolve("done"), "");
             } catch (Throwable problem) {
                 try { Files.writeString(out.resolve("failed"), String.valueOf(problem)); } catch (Exception ignored) { }
                 throw new RuntimeException(problem);
@@ -93,7 +96,7 @@ public class Shot implements StartupActivity.DumbAware {
     private void prepare() {
         frame = WindowManager.getInstance().getFrame(project);
         frame.setExtendedState(JFrame.NORMAL);
-        frame.setSize(WIDTH, HEIGHT);
+        frame.setSize(width, height);
         for (String id : ToolWindowManager.getInstance(project).getToolWindowIds()) ToolWindowManager.getInstance(project).getToolWindow(id).hide();
         for (var file : FileEditorManager.getInstance(project).getOpenFiles()) FileEditorManager.getInstance(project).closeFile(file);
     }
@@ -112,6 +115,22 @@ public class Shot implements StartupActivity.DumbAware {
 
     private void run(String command, String text) throws Exception {
         switch (command) {
+            // The window's width and height, and how many pixels each of its points gets
+            case "size" -> onScreen(() -> {
+                String[] numbers = text.split(" ");
+                width = Integer.parseInt(numbers[0]);
+                height = Integer.parseInt(numbers[1]);
+                scale = Integer.parseInt(numbers[2]);
+                frame.setSize(width, height);
+            });
+            // The status bar without the file's path, which is a temporary one for the standard library
+            case "nopath" -> onScreen(() -> {
+                var settings = com.intellij.ide.ui.UISettings.getInstance();
+                settings.setShowNavigationBar(false);
+                settings.fireUISettingsChanged();
+            });
+            // What the video says below the window from here on
+            case "caption" -> onScreen(() -> captions.append(milliseconds()).append('\t').append(text).append('\n'));
             case "wait" -> Thread.sleep(Long.parseLong(text));
             case "open" -> onScreen(() -> {
                 var target = LocalFileSystem.getInstance().refreshAndFindFileByPath(project.getBasePath() + "/" + text);
@@ -179,12 +198,21 @@ public class Shot implements StartupActivity.DumbAware {
             case "save" -> onScreen(() -> FileDocumentManager.getInstance().saveAllDocuments());
             case "snap" -> onScreen(() -> write(paint(), out.resolve(text + ".png").toFile()));
             case "record" -> onScreen(() -> {
-                recorder = new Timer(FRAME, event -> write(paint(), out.resolve(String.format("frame%05d.png", frames++)).toFile()));
+                start = System.nanoTime();
+                // The name says when it was, since painting may take longer than there is time for
+                recorder = new Timer(FRAME, event -> {
+                    long now = milliseconds();
+                    write(paint(), out.resolve(String.format("frame%07d.png", now)).toFile());
+                });
                 recorder.start();
             });
             case "stop" -> onScreen(() -> recorder.stop());
             default -> throw new IllegalStateException("What is " + command + "?");
         }
+    }
+
+    private long milliseconds() {
+        return (System.nanoTime() - start) / 1_000_000;
     }
 
     private void write(BufferedImage image, File file) {
@@ -197,9 +225,9 @@ public class Shot implements StartupActivity.DumbAware {
         for (var shown : NotificationsManager.getNotificationsManager().getNotificationsOfType(Notification.class, null)) shown.expire();
         var content = frame.getRootPane();
         hideLicense(content);
-        var image = new BufferedImage(content.getWidth() * SCALE, content.getHeight() * SCALE, BufferedImage.TYPE_INT_RGB);
+        var image = new BufferedImage(content.getWidth() * scale, content.getHeight() * scale, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();
-        graphics.scale(SCALE, SCALE);
+        graphics.scale(scale, scale);
         graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         content.paint(graphics);
         var origin = content.getLocationOnScreen();

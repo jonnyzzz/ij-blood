@@ -3,6 +3,8 @@
 
     make.py <IntelliJ IDEA.app> <the plugin's ZIP> [<script> [<folder for the pictures>]]
 
+With youtube.txt as the script, it makes the video for YouTube and its thumbnail instead.
+
 Only for macOS, and with Blood installed. Settings and the project are in a new temporary folder, so an installed IDE isn't
 affected. The IDE's window has to stay in sight.
 """
@@ -63,7 +65,8 @@ def main():
     pictures.mkdir(parents=True, exist_ok=True)
     for picture in out.glob("*.png"):
         if not picture.name.startswith("frame"): shutil.copy(picture, pictures)
-    if any(out.glob("frame*.png")): subprocess.run(["swift", here / "video.swift", out, pictures / "video.gif", pictures / "video.mp4"], check=True)
+    if (out / "captions.txt").exists(): subprocess.run(["swift", here / "video.swift", out, pictures / "youtube.png", pictures / "youtube.mp4"], check=True)
+    elif any(out.glob("frame*.png")): subprocess.run(["swift", here / "video.swift", out, pictures / "video.gif", pictures / "video.mp4"], check=True)
     print(f"The pictures are in {pictures}. The log is {temp}/log/idea.log")
 
 

@@ -19,8 +19,13 @@ plugins {
 dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
-        maven("https://maven-central.storage-download.googleapis.com/maven2")
-        mavenCentral()
+        // Neither has the IDEs. Asking for them anyway may end the build, when Maven Central refuses GitHub's runners.
+        fun MavenArtifactRepository.withoutIdes() = content {
+            excludeGroupAndSubgroups("com.jetbrains.intellij")
+            excludeGroup("com.google.android.studio")
+        }
+        maven("https://maven-central.storage-download.googleapis.com/maven2") { withoutIdes() }
+        mavenCentral { withoutIdes() }
         intellijPlatform {
             defaultRepositories()
             jetbrainsRuntime()
