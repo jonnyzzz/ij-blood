@@ -162,6 +162,13 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
             return all.tailSet(prefix).asSequence().takeWhile { it.startsWith(prefix) }.map { it.substring(prefix.length).substringBefore('.') }.filter { it.isNotEmpty() }.toSet()
         }
 
+        /** The files with code in the namespace at [path] or in one below it. */
+        fun filesIn(path: String, project: Project): Set<VirtualFile> {
+            val files = at(path, project).filter { it.declaration.kind == Kind.NAMESPACE }.mapTo(HashSet()) { it.file }
+            for (name in containersIn(path, project)) files += filesIn(Paths.join(path, name), project)
+            return files
+        }
+
         /** Changes with the declarations of the project, and not with the rest of the code. */
         fun tracker(project: Project) = ModificationTracker { FileBasedIndex.getInstance().getIndexModificationStamp(NAME, project) }
 
