@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The IDE's own colors for variables are those of plain text -->
+<list>
+  <option name="BLOOD_VARIABLE">
+    <value>
+      <option name="FOREGROUND" value="9CC4E4"/>
+    </value>
+  </option>
+  <option name="BLOOD_PARAMETER">
+    <value>
+      <option name="FOREGROUND" value="D9B77E"/>
+    </value>
+  </option>
+</list>

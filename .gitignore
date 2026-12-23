@@ -1,0 +1,12 @@
+.gradle/
+.intellijPlatform/
+.kotlin/
+build/
+out/
+.idea/
+*.iml
+.DS_Store
+__pycache__/
+
+# What `blood` keeps next to the demo
+.blood/

@@ -1,2 +1,156 @@
-# ij-blood
-Blood Lang support
+# Blood Language
+
+[![Build](https://github.com/jonnyzzz/ij-blood/actions/workflows/build.yml/badge.svg)](https://github.com/jonnyzzz/ij-blood/actions/workflows/build.yml)
+
+**Blood Language** is a plugin for **IntelliJ IDEA**, **Android Studio** and other IntelliJ-based IDEs. It supports
+[Blood](https://blood-lang.org), a systems language with typed failures, services and contracts.
+
+It is an unofficial community plugin by Eugene Petrenko, [jonnyzzz.com](https://jonnyzzz.com), and isn't affiliated with
+or endorsed by [Anomaly](https://github.com/anomalyco/blood) or JetBrains.
+[Sponsor it on GitHub](https://github.com/sponsors/jonnyzzz), or see [other ways to support it](https://jonnyzzz.com/support).
+
+**The plugin in 30 seconds**, also [as a sharper video](docs/screenshots/video.mp4), or [in a minute on YouTube](https://youtu.be/CSk2-cTvmlk) with captions:
+
+![A recording: completion of a struct's members, documentation, Go to Declaration, an error of the compiler, and a test that runs](docs/screenshots/video.gif)
+
+## Install
+
+1. Download `ij-blood-<version>.zip` from a [release on GitHub](https://github.com/jonnyzzz/ij-blood/releases). [RELEASE_NOTES.md](RELEASE_NOTES.md) says what is new.
+2. In the IDE, choose it in **Settings | Plugins | ⚙ | Install Plugin from Disk...**. The plugin needs an IDE of version 2026.2 or later.
+3. [Install Blood](https://github.com/anomalyco/blood#readme) for the compiler's errors, the standard library, and to run code. The plugin takes
+   `blood` from your `PATH`, or else from `~/.blood/bin`. You can choose another one in **Settings | Languages & Frameworks | Blood**.
+
+## Features
+
+- Syntax highlighting for `.blood` files, with color settings, also for code inside of strings, such as `"${total(line)}"`
+- Go to Declaration, Find Usages and Rename, for variables, functions, types, fields, variants and more
+- Completion of names and keywords, and behind a `.` of what the value, the type or the namespace has
+- The standard library of the Blood that you have installed, to navigate to, complete and read
+- The compiler's errors in the editor, each time a file is opened or saved
+- Icons in the gutter that run a `main` function or a test, with links in the output that lead to the code
+- Usage counts above functions and types, such as `3 usages`. A click lists them
+- Safe Delete, which shows a declaration's usages first if there are any
+- Quick documentation, with the signature, the contract and the `///` comments
+- Go to Class and Go to Symbol, the structure view and breadcrumbs
+- Indents for new lines, errors for unpaired brackets, bracket matching, folding and line comments
+
+### Limits
+
+- The plugin finds names by scopes, namespaces and simple types, and doesn't infer types as the compiler does. So a member may lead to several
+  places or to none ([#4](https://github.com/jonnyzzz/ij-blood/issues/4)).
+- The compiler's errors are those of the saved file. While you type, the plugin itself reports only broken syntax ([#3](https://github.com/jonnyzzz/ij-blood/issues/3)).
+- To check a file, the plugin runs `blood check`, which keeps its data in a folder `.blood` next to `package.blood` ([#5](https://github.com/jonnyzzz/ij-blood/issues/5)). Add that to your
+  `.gitignore`. It runs only in projects that you trust, and you can turn it off in the settings.
+- Renaming a function of a trait doesn't rename it in the trait's implementations, nor the other way round ([#2](https://github.com/jonnyzzz/ij-blood/issues/2)).
+- Blood has no formatter yet, so there is no Reformat Code ([#1](https://github.com/jonnyzzz/ij-blood/issues/1)). There is no Introduce Variable either ([#6](https://github.com/jonnyzzz/ij-blood/issues/6)).
+- The results of tests are shown as text, and not as a tree ([#7](https://github.com/jonnyzzz/ij-blood/issues/7)).
+
+## Screenshots
+
+The code is [a small example](docs/screenshots/demo).
+
+**Code, project and structure:**
+
+![Blood code with usage counts, next to the project and the structure view](docs/screenshots/overview.png)
+
+**Completion** by type:
+
+![A list of the fields and the function of the struct Line, behind a dot](docs/screenshots/completion.png)
+
+**The compiler's errors**, here for a string where a number belongs:
+
+![A string underlined in red, with the message: type_mismatch: expected u64, found str](docs/screenshots/errors.png)
+
+**Quick documentation**, also of the standard library:
+
+![A popup with the signature of std.Vec.is_empty](docs/screenshots/documentation.png)
+
+**Find Usages:**
+
+![A list of the usages of the function Line.total in two files](docs/screenshots/usages.png)
+
+**Run icons** next to tests and `main`:
+
+![Tests in Blood with green run icons, and the output of one that passed](docs/screenshots/run.png)
+
+<sub>Screenshots of JetBrains IDEs: Copyright © 2026 JetBrains s.r.o. IntelliJ IDEA and the IntelliJ IDEA logo
+are trademarks of [JetBrains s.r.o.](https://www.jetbrains.com)</sub>
+
+## Compatibility
+
+The plugin depends only on the IntelliJ Platform, and needs version 2026.2 (build 262) or later. It was tested with Blood 0.0.20.
+
+| IDE | Status |
+|---|---|
+| IntelliJ IDEA 2026.2 and 2026.3 | Checked by the Plugin Verifier on each build |
+| Android Studio Rabbit 3 (2026.2.3) | Checked by the Plugin Verifier on each build |
+
+## Building
+
+```shell
+./gradlew buildPlugin    # makes build/distributions/ij-blood-<version>.zip
+./gradlew check          # runs the tests
+./gradlew runIde         # starts an IDE with the plugin
+./gradlew verifyPlugin   # checks the plugin against the IDEs above
+```
+
+The lexer, the parser and the index can be tested on all of Blood's own sources, given a checkout of them:
+
+```shell
+./gradlew test -PbloodSources=../blood
+```
+
+The build uses JDK 21, which Gradle downloads if it finds none, but Gradle needs Java 17 or later to start.
+
+All that the build downloads has a fixed version and a checksum: the dependencies and the IDEs in
+[verification-metadata.xml](gradle/verification-metadata.xml), Gradle in
+[gradle-wrapper.properties](gradle/wrapper/gradle-wrapper.properties), and the actions in the workflows by their commits.
+After changing a version, add the new checksums, and review what changed. This needs an empty Gradle home, since Gradle
+leaves out what it has read before:
+
+```shell
+GRADLE_USER_HOME=$(mktemp -d) ./gradlew --write-verification-metadata sha256 check buildPlugin verifyPlugin
+```
+
+This adds the JetBrains Runtime and Android Studio only for the current operating system. Take those for others from the
+`.checksum` file next to the runtime's download, and from the
+[list of Android Studio releases](https://jb.gg/android-studio-releases-list.json).
+
+## Releasing
+
+GitHub Actions has four workflows:
+
+- **Build** runs on each push and pull request. It compiles the plugin, runs the tests, and verifies it against the IDEs above.
+- **Blood sources** runs on each push and pull request too. It reads all of Blood's own `.blood` files with the plugin's lexer and
+  parser, and resolves the names in a part of them, at the commit that [the workflow](.github/workflows/blood.yml) names. Run it by hand to
+  try another commit or branch.
+- **Release** is run by hand on `main`. It does the same as Build, and makes a GitHub pre-release with `ij-blood-<version>.zip`, `EULA.md`,
+  `LICENSE.md` and `NOTICE.md`. The version is `1.<build counter>`: 1.141 for the first release, and then one more than the last release's.
+  Its notes are `RELEASE_NOTES.md`, which has to start with that version. The short ones for Marketplace are in `change-notes` in
+  `plugin.xml`. A run that fails uses up no version. To rehearse a release, push to the branch `release-check`: that makes a draft, checks
+  it, and deletes it. Releases are meant to be
+  [immutable](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases), with
+  **Settings | General | Releases | Enable release immutability**.
+- **Publish to JetBrains Marketplace** is run by hand with the version of a GitHub release. It uploads that release's ZIP as
+  it is, and then marks the release as the latest.
+
+Publishing needs a permanent token from [My Tokens](https://plugins.jetbrains.com/author/me/tokens) in the repository
+secret `JETBRAINS_MARKETPLACE_TOKEN`. JetBrains Marketplace takes a plugin's first version only by hand, at
+[Upload plugin](https://plugins.jetbrains.com/plugin/add).
+
+## Contributing
+
+[docs/development.md](docs/development.md) says how the plugin works inside, and what to mind when changing it.
+See [CONTRIBUTING.md](CONTRIBUTING.md), also for how to report a problem. A pull request accepts the Contributor License
+Agreement in it.
+
+## Thanks
+
+- [Dima Loktev (@ptmt)](https://github.com/ptmt), from whose
+  [rattle-intellij-plugin](https://github.com/ptmt/rattle-intellij-plugin) the code that runs commands from the gutter is adapted.
+  [NOTICE.md](NOTICE.md) has its license.
+
+## License
+
+[Apache License 2.0](LICENSE.md). The plugin comes "as is", as the [EULA](EULA.md) says in detail. [NOTICE](NOTICE.md) credits
+[Blood](https://github.com/anomalyco/blood), some of whose examples are in [the tests](src/test/testData/blood).

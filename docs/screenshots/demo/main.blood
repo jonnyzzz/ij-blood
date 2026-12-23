@@ -1,0 +1,14 @@
+namespace shop
+
+/// Prints a receipt.
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let lines: Vec<cart.Line> = [
+        cart.Line { name: "Tea", price: 450, count: 2 },
+        cart.Line { name: "Cup", price: 1100, count: 1 },
+    ]
+    for line in lines {
+        std.sys.Stdio.write_out("${line.name}: ${cart.euros(line.total())}\n")?
+    }
+    let sum = cart.total("Ada", lines, .Coupon { code: "HELLO", cents: 500 }) catch { cart.EmptyCart { .. } => 0 }
+    std.sys.Stdio.write_out("Total: ${cart.euros(sum)}\n")?
+}

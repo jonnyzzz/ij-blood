@@ -1,0 +1,74 @@
+# The video for YouTube. The window comes to the front for the list of completion, which needs the focus
+size 1280 660 3
+nopath
+open main.blood
+wait 13000
+caret     let sum = cart|.total
+wait 1000
+
+record
+caption Blood code in your IDE, with colors for code inside of strings
+wait 4000
+caption Completion knows what each value has
+caret     for line in lines {|
+type \nlet cost = line.
+focus
+wait 500
+complete
+wait 2000
+listed
+type to
+wait 1000
+action EditorChooseLookupItem
+wait 1500
+caption Quick documentation, from the comments in the code
+caret cart.|total("Ada"
+wait 800
+action QuickJavaDoc
+wait 3500
+close
+wait 300
+caption Go to Declaration, by namespaces, scopes and types
+action GotoDeclaration
+wait 3500
+caption The standard library of your Blood is there too
+caret lines.is_|empty()
+wait 800
+action QuickJavaDoc
+wait 3000
+close
+action GotoDeclaration
+wait 3500
+open cart.blood
+caption Find Usages, and usage counts next to each declaration
+caret |total(line: Line)
+wait 1000
+action FindUsages
+wait 4500
+hide Find
+caption The compiler checks each file that you save
+caret     let sum = 0|
+type \nlet half: u64 = "a half"
+wait 600
+save
+wait 1500
+error expected `u64`, found `str`
+action ShowErrorDescription
+wait 3500
+close
+delete \n    let half: u64 = "a half"
+save
+wait 1200
+caption Run a test with the icon next to it
+caret test "a discount| in percent"
+wait 1200
+action RunClass
+wait 4500
+caption Or run the program
+hide Run
+open main.blood
+caret pub fn ma|in()
+wait 1200
+action RunClass
+wait 5000
+stop

@@ -1,0 +1,82 @@
+<idea-plugin>
+    <id>com.jonnyzzz.blood</id>
+    <name>Blood Language</name>
+    <vendor url="https://jonnyzzz.com">jonnyzzz.com</vendor>
+
+    <description><![CDATA[
+    <p>Support for <a href="https://blood-lang.org">Blood</a>, a systems language with typed failures, services and contracts.</p>
+    <p>The plugin highlights code, finds declarations and usages, renames, completes names and members, shows documentation and the
+    compiler's errors, and runs programs and tests. It reads the standard library from the Blood that you have installed.</p>
+    <p>The source code is <a href="https://github.com/jonnyzzz/ij-blood">on GitHub</a>, where you can also
+    <a href="https://github.com/jonnyzzz/ij-blood/issues">report a problem</a>.</p>
+    <p>This is an unofficial community plugin by Eugene Petrenko, <a href="https://jonnyzzz.com">jonnyzzz.com</a>. It isn't
+    affiliated with or endorsed by Anomaly or JetBrains.</p>
+    ]]></description>
+
+    <change-notes><![CDATA[
+    <p>The first version:</p>
+    <ul>
+        <li>Highlighting, folding, and matching of brackets and quotes</li>
+        <li>Go to Declaration, Find Usages, Rename, Safe Delete, and usage counts</li>
+        <li>Completion of names, members, variants and fields</li>
+        <li>Quick documentation, the structure view, and Go to Class and Symbol</li>
+        <li>Icons that run a program or a test</li>
+        <li>The compiler's errors, and the standard library of the installed Blood</li>
+    </ul>
+    <p><a href="https://github.com/jonnyzzz/ij-blood/blob/main/RELEASE_NOTES.md">All release notes</a></p>
+    ]]></change-notes>
+
+    <!-- Only the platform, so that the plugin loads in every IntelliJ-based IDE -->
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <fileType name="Blood" implementationClass="com.jonnyzzz.blood.BloodFileType" fieldName="INSTANCE"
+                  language="Blood" extensions="blood"/>
+        <lang.parserDefinition language="Blood" implementationClass="com.jonnyzzz.blood.BloodParserDefinition"/>
+        <lang.syntaxHighlighterFactory language="Blood" implementationClass="com.jonnyzzz.blood.BloodSyntaxHighlighterFactory"/>
+        <annotator language="Blood" implementationClass="com.jonnyzzz.blood.BloodAnnotator"/>
+        <colorSettingsPage implementation="com.jonnyzzz.blood.BloodColorSettingsPage"/>
+        <additionalTextAttributes scheme="Default" file="colorSchemes/BloodDefault.xml"/>
+        <additionalTextAttributes scheme="Darcula" file="colorSchemes/BloodDarcula.xml"/>
+        <lang.commenter language="Blood" implementationClass="com.jonnyzzz.blood.BloodCommenter"/>
+        <langCodeStyleSettingsProvider implementation="com.jonnyzzz.blood.BloodCodeStyle"/>
+        <lang.braceMatcher language="Blood" implementationClass="com.jonnyzzz.blood.BracketMatcher"/>
+        <lang.quoteHandler language="Blood" implementationClass="com.jonnyzzz.blood.QuoteHandler"/>
+        <lang.foldingBuilder language="Blood" implementationClass="com.jonnyzzz.blood.BracketFoldingBuilder"/>
+        <typedHandler implementation="com.jonnyzzz.blood.HoleTyping"/>
+        <enterBetweenBracesDelegate language="Blood" implementationClass="com.jonnyzzz.blood.EnterInBrackets"/>
+        <lineIndentProvider implementation="com.jonnyzzz.blood.SourceIndents"/>
+        <fileBasedIndex implementation="com.jonnyzzz.blood.psi.DeclarationIndex"/>
+
+        <lang.psiStructureViewFactory language="Blood" implementationClass="com.jonnyzzz.blood.features.StructureViewFactory"/>
+        <breadcrumbsInfoProvider implementation="com.jonnyzzz.blood.features.SourceBreadcrumbs"/>
+        <gotoSymbolContributor implementation="com.jonnyzzz.blood.features.SymbolContributor"/>
+        <gotoClassContributor implementation="com.jonnyzzz.blood.features.TypeContributor"/>
+        <lang.findUsagesProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceUsagesProvider"/>
+        <lang.namesValidator language="Blood" implementationClass="com.jonnyzzz.blood.features.BloodNamesValidator"/>
+        <targetElementEvaluator language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceTargets"/>
+        <vetoRenameCondition implementation="com.jonnyzzz.blood.features.RenameVeto"/>
+        <renamePsiElementProcessor implementation="com.jonnyzzz.blood.features.RenameVariable" order="first"/>
+        <lang.refactoringSupport language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceRefactoringSupport"/>
+        <refactoring.safeDeleteProcessor implementation="com.jonnyzzz.blood.features.SafeDelete"/>
+        <codeInsight.daemonBoundCodeVisionProvider implementation="com.jonnyzzz.blood.features.UsageCounts"/>
+        <lang.documentationProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceDocumentation"/>
+        <completion.contributor language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceCompletion"/>
+
+        <configurationType implementation="com.jonnyzzz.blood.run.SourceRunConfigurationType"/>
+        <runConfigurationProducer implementation="com.jonnyzzz.blood.run.SourceRunProducer"/>
+        <runLineMarkerContributor language="Blood" implementationClass="com.jonnyzzz.blood.run.SourceRunMarkers"/>
+
+        <annotator language="Blood" implementationClass="com.jonnyzzz.blood.tool.CompilerErrors"/>
+        <additionalLibraryRootsProvider implementation="com.jonnyzzz.blood.tool.LibraryRoots"/>
+        <postStartupActivity implementation="com.jonnyzzz.blood.tool.AddLibrary"/>
+        <applicationConfigurable parentId="language" id="com.jonnyzzz.blood" displayName="Blood" instance="com.jonnyzzz.blood.tool.BloodConfigurable"/>
+    </extensions>
+
+    <applicationListeners>
+        <listener class="com.jonnyzzz.blood.tool.CheckOnSave" topic="com.intellij.openapi.fileEditor.FileDocumentManagerListener"/>
+    </applicationListeners>
+    <projectListeners>
+        <listener class="com.jonnyzzz.blood.tool.CheckOnOpen" topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
+    </projectListeners>
+</idea-plugin>

@@ -1,0 +1,127 @@
+package com.jonnyzzz.blood
+
+import com.intellij.lang.LanguageParserDefinitions
+import com.intellij.lang.PsiBuilderFactory
+import com.intellij.openapi.application.ReadAction
+import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.util.IdempotenceChecker
+import com.jonnyzzz.blood.psi.ReferenceElement
+import com.jonnyzzz.blood.psi.Types
+import com.jonnyzzz.blood.psi.targets
+import java.io.File
+
+/**
+ * Four times the text may take some four times as long. What takes quadratic time takes 16 times as long, on a slow computer as on a
+ * fast one, so the tests compare the times of two sizes.
+ */
+class PerformanceTest : BasePlatformTestCase() {
+    private val examples = File("src/test/testData/blood").walk().filter { it.extension == "blood" }.sorted().joinToString("\n") { it.readText() }
+
+    override fun setUp() {
+        super.setUp()
+        // Only tests compute cached values again at random, to compare them, and that takes longer the bigger a file is
+        IdempotenceChecker.disableRandomChecksUntil(testRootDisposable)
+    }
+
+    private fun example(size: Int): String = examples.repeat(size / examples.length + 1).take(size)
+
+    private fun parse(text: String) {
+        val definition = LanguageParserDefinitions.INSTANCE.forLanguage(BloodLanguage)
+        val builder = PsiBuilderFactory.getInstance().createBuilder(definition, definition.createLexer(project), text)
+        assertEquals(text.length, definition.createParser(project).parse(definition.fileNodeType, builder).textLength)
+    }
+
+    /** The best of three times in ms, since other programs only ever make it slower. */
+    private fun time(action: () -> Unit): Double = (1..3).minOf {
+        val start = System.nanoTime()
+        action()
+        (System.nanoTime() - start) / 1e6
+    }
+
+    private fun checkGrowth(what: String, size: Int, limit: Int, growth: Int = 9, action: (Int) -> Unit) {
+        val small = time { action(size) }
+        val big = time { action(4 * size) }
+        println("Checked $what: ${small.toInt()} ms, and ${big.toInt()} ms for four times as much")
+        assertTrue("$what takes $big ms", big < limit)
+        // Times this short say little about growth
+        if (big > 100) assertTrue("$what takes $small ms, and $big ms for four times as much", big < growth * small)
+    }
+
+    /** Blood's biggest file has 0.9 MB. */
+    fun testBigFile() = checkGrowth("the parser", 750_000, 10_000) { parse(example(it)) }
+
+    fun testBigFileInEditor() {
+        var file = 0
+        checkGrowth("highlighting", 50_000, 30_000, 12) {
+            myFixture.configureByText("a${file++}.blood", example(it))
+            myFixture.doHighlighting()
+        }
+    }
+
+    fun testRepeatedCode() {
+        for (seed in listOf(
+            "a ", "a.", "a\n", "@a ", "pub ", "let x = a; ", "let x = a\n", "match x { a => ", "a => b, ", "fn f(x: u8) { x }\n", "|a", "r#\"", "\"\${", "{ a, ", "{ a ", "x is A { ", "if x is A { a } ",
+            "<", "a<b, ", "enum E { A }\n", "// a\n", "(", "\"a\" ", "impl A for B { }\n",
+        )) checkGrowth("'${seed.trim()}'", 50_000, 10_000) { parse(seed.repeat(it / seed.length)) }
+    }
+
+    /** Each mention of a name could go over all that stands in front of it. */
+    fun testManyNames() {
+        for ((what, code) in listOf<Pair<String, (Int) -> String>>(
+            "variables" to { n -> "fn f() {\n" + (0..n).joinToString("") { "    let x$it = x${maxOf(0, it - 1)}\n" } + "}\n" },
+            "functions" to { n -> (0..n).joinToString("") { "fn f$it(x: u8) { f${maxOf(0, it - 1)}(x) }\n" } },
+            "variants" to { n -> "enum E {\n" + (0..n).joinToString("") { "    A$it,\n" } + "}\nfn f(e: E) {\n    match e {\n" + (0..n).joinToString("") { "        .A$it => $it,\n" } + "    }\n}\n" },
+            "fields" to { n -> "struct S {\n" + (0..n).joinToString("") { "    a$it: u8,\n" } + "}\nfn f(s: S) {\n    let t = S { " + (0..n).joinToString { "a$it: s.a$it" } + " }\n}\n" },
+        )) {
+            var file = 0
+            checkGrowth(what, 1500, 30_000) {
+                // Without the editor, whose own work grows faster than the text
+                val names = PsiTreeUtil.findChildrenOfType(myFixture.configureByText("v${file++}.blood", "namespace n$file\n" + code(it)), ReferenceElement::class.java)
+                for (name in names) name.references.forEach { reference -> reference.resolve() }
+            }
+        }
+    }
+
+    /** The type of each value depends on that of the one before. */
+    fun testLongChains() {
+        val start = System.nanoTime()
+        val text = "namespace c\nstruct A { a: A }\nfn A.f(a: A) -> A { a }\nfn g(a: A) {\n    a" + ".f().a".repeat(3000) + "\n" + (1..2000).joinToString("") { "    let a = a.f()\n" } + "}\n"
+        for (name in PsiTreeUtil.findChildrenOfType(myFixture.configureByText("c.blood", text), ReferenceElement::class.java)) {
+            name.reference.resolve()
+            Types.of(name)
+        }
+        val time = (System.nanoTime() - start) / 1_000_000
+        println("Checked long chains: $time ms")
+        assertTrue("$time ms", time < 20_000)
+    }
+
+    /** With nothing in the cache, and with the small stack that a thread of the IDE has. */
+    private fun resolveLast(text: String, name: String): List<String?> {
+        val last = PsiTreeUtil.findChildrenOfType(myFixture.configureByText("c.blood", text), ReferenceElement::class.java).last { it.text == name }
+        var found: Result<List<String?>>? = null
+        val thread = Thread(null, { found = runCatching { ReadAction.compute<List<String?>, Throwable> { targets(last).map { it.path } } } }, "small stack", 512 * 1024)
+        val start = System.nanoTime()
+        thread.start()
+        thread.join()
+        val time = (System.nanoTime() - start) / 1_000_000
+        println("Resolved the last $name: $time ms")
+        assertTrue("$time ms", time < 10_000)
+        return found!!.getOrThrow()
+    }
+
+    private val types = "namespace c\nstruct A { a: A }\nfn A.f(a: A) -> A { a }\n"
+
+    fun testEndOfLongChain() =
+        assertEquals(listOf("c.A.f"), resolveLast(types + "fn g(a: A) {\n    a" + ".a.f()".repeat(3000) + "\n}\n", "f"))
+
+    fun testEndOfManyVariables() =
+        assertEquals(listOf("c.A.f"), resolveLast(types + "fn g(a: A) {\n" + "    let a = a.f()\n".repeat(3000) + "}\n", "f"))
+
+    fun testManyAliases() {
+        val aliases = (1..3000).joinToString("") { "type B$it = B${it + 1}\n" }
+        resolveLast(types + aliases + "fn g(b: B1) { b.f() }\n", "f")
+        // Each stands for the other
+        assertEquals(emptyList<String>(), resolveLast(types + "type C = D\ntype D = C\nfn g(c: C) { c.zz() }\n", "zz"))
+    }
+}
