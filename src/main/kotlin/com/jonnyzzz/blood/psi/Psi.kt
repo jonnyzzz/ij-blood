@@ -312,5 +312,8 @@ private fun implemented(impl: PsiElement): Pair<List<ReferenceElement>, List<Ref
     return trait to path
 }
 
+/** The `Eq` of `impl std.Eq for A`. */
+internal fun implementedTraitMention(impl: PsiElement): ReferenceElement? = implemented(impl).first.lastOrNull()
+
 fun implementedType(impl: PsiElement): String? = implemented(impl).second.joinToString(".") { plainName(it.text) }.ifEmpty { null }
 fun implementedTrait(impl: PsiElement): String? = implemented(impl).first.joinToString(".") { plainName(it.text) }.ifEmpty { null }

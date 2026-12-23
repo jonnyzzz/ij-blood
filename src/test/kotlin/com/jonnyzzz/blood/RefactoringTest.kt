@@ -4,6 +4,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.refactoring.BaseRefactoringProcessor.ConflictsInTestsException
 import com.intellij.refactoring.safeDelete.SafeDeleteProcessor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.jonnyzzz.blood.features.FindImplementedUsages
 
 /** `|` is where the caret is. */
 class RefactoringTest : BasePlatformTestCase() {
@@ -42,12 +43,119 @@ class RefactoringTest : BasePlatformTestCase() {
         checkRename("const MA|X: u64 = 9\nfn f(x: u64) { g(x, if x >= MAX { MAX } else { x }); while x < MAX { MAX } }", "TOP", "const TOP: u64 = 9\nfn f(x: u64) { g(x, if x >= TOP { TOP } else { x }); while x < TOP { TOP } }")
     }
 
-    /** Only the compiler knows all that has to change then. */
-    fun testRenameOfImplementations() {
-        checkConflict("trait T { fn go|(x: Self); }\nstruct A {}\nimpl T for A { fn go(x: A) {} }", "run")
-        checkConflict("trait T { fn go(x: Self); }\nstruct A {}\nimpl T for A { fn go|(x: A) {} }", "run")
-        checkConflict("service S { fn go|(x: u8); }\nlayer L(): S { fn go(x: u8) {} }", "run")
-        checkConflict("service S { fn go(x: u8); }\nlayer L(): S { fn go|(x: u8) {} }", "run")
+    /** From each of the places, all of them change, and nothing else does. */
+    private fun checkTogether(code: String) {
+        val after = code.replace("|", "").replace("go!", "run").replace("!", "")
+        val places = Regex("go!(?=\\()").findAll(code.replace("|", "")).map { it.range.first }.toList()
+        for (place in places) {
+            val text = StringBuilder(code.replace("|", "")).insert(place, "<caret>").toString().replace("go!", "go")
+            checkRename(text, "run", after)
+        }
+    }
+
+    fun testRenameTrait() = checkTogether(
+        "trait T { fn go!(x: Self); fn other(x: Self); }\ntrait U { fn go(x: Self); }\nstruct A {}\nstruct B {}\nstruct C {}\nimpl T for A { fn go!(x: A) {}\n fn other(x: A) { x.go!() } }\n" +
+            "impl T for B { fn go!(x: B) {} }\nimpl U for C { fn go(x: C) {} }\nfn C.gone(c: C) { c.go() }\nfn f<X: T>(a: A, b: B, x: X) { a.go!(); b.go!(); x.go!(); T.go!(a) }",
+    )
+
+    fun testRenameService() = checkTogether(
+        "service S { fn go!(x: u8); }\nservice O { fn go(x: u8); }\nlayer L(n: u8): O2, S needs { O } { fn go!(x: u8) { O.go(x) } }\nservice O2 { fn stop(); }\nlayer M: O { fn go(x: u8) {} }\n" +
+            "layer S.Test: S { fn go!(x: u8) {} }\nfn f() needs { S, O } { S.go!(1); O.go(1) }",
+    )
+
+    fun testRenameTraitInOtherFiles() {
+        val trait = myFixture.addFileToProject("t.blood", "namespace t\npub trait T { fn go(x: Self); }\n")
+        val other = myFixture.addFileToProject("o.blood", "namespace o\nstruct B {}\nimpl t.T for B { fn go(x: B) {} }\nfn f(b: B) { b.go() }\n")
+        checkRename("namespace a\nstruct A {}\nimpl t.T for A { fn g|o(x: A) {} }\n", "run", "namespace a\nstruct A {}\nimpl t.T for A { fn run(x: A) {} }\n")
+        assertEquals("namespace t\npub trait T { fn run(x: Self); }\n", trait.text)
+        assertEquals("namespace o\nstruct B {}\nimpl t.T for B { fn run(x: B) {} }\nfn f(b: B) { b.run() }\n", other.text)
+    }
+
+    /** The trait isn't there, so nobody knows whether it has the function. */
+    fun testRenameOfUnknownTrait() {
+        checkConflict("struct A {}\nimpl gone.T for A { fn go|(x: A) {} }", "run")
+        checkConflict("layer L: gone.S { fn go|(x: u8) {} }", "run")
+    }
+
+    /** What `@derive(T)` adds is made by code, which has the names as texts. */
+    fun testRenameOfDerivedTrait() {
+        checkConflict("@deriver(d)\npub trait T { fn go|(x: Self); }", "run")
+        checkConflict("@deriver(d) trait T { fn go(x: Self); }\nstruct A {}\nimpl T for A { fn go|(x: A) {} }", "run")
+    }
+
+    /** The code of `derive_a` has the name as a text, for a trait that isn't the derived one. */
+    fun testRenameOfTraitInGenerator() {
+        myFixture.addFileToProject("d.blood", "fn derive_a() { std.meta.add(\"go\") }\n")
+        checkConflict("trait T { fn go|(x: Self); }", "run")
+        checkRename("trait T { fn stop|(x: Self); }", "run", "trait T { fn run(x: Self); }")
+    }
+
+    fun testRenameOfDerivingService() = checkConflict("@derive(http.Api)\nservice S { fn go|(x: u8) }", "run")
+
+    /** Only the name says what `x.go()` is, and the nearest isn't the only one. */
+    fun testRenameOfDistantGuess() {
+        myFixture.addFileToProject("other/b.blood", "namespace o\nstruct B {}\nfn B.go(b: B) {}\n")
+        checkConflict("struct A {}\nfn A.go|(a: A) {}\nfn f() { let x = gone()\n x.go() }", "run")
+        checkRename("struct A {}\nfn A.go|(a: A) {}\nfn f(x: A) { let y = x.clone()\n y.go() }", "run", "struct A {}\nfn A.run(a: A) {}\nfn f(x: A) { let y = x.clone()\n y.run() }")
+    }
+
+    fun testRenameLeavesUnknownField() {
+        checkRename("trait T { fn go|(x: Self); }\nfn f(a: gone.A) { a.go; a.go() }", "run", "trait T { fn run(x: Self); }\nfn f(a: gone.A) { a.go; a.run() }")
+    }
+
+    fun testFindUsagesOfTrait() {
+        val code = "trait T { fn go|(x: Self); }\nstruct A {}\nimpl T for A { fn go(x: A) {} }\nfn f<X: T>(a: A, x: X) { a.go(); x.go() }"
+        myFixture.configureByText("a.blood", code.replace("|", "<caret>"))
+        val handler = FindImplementedUsages().createFindUsagesHandler(myFixture.elementAtCaret, false)
+        assertEquals(1, handler.secondaryElements.size)
+        assertEquals(2, myFixture.findUsages(myFixture.elementAtCaret).size)
+    }
+
+    /** What the compiler calls a duplicate, and what it allows. */
+    fun testRenameToTakenName() {
+        checkConflict("namespace n\nfn a|() {}\nfn b() {}", "b")
+        checkConflict("namespace n\nfn a|() {}\nconst b: u8 = 1", "b")
+        checkConflict("namespace n\nstruct A| {}\nenum B {}", "B")
+        checkConflict("struct A { a|: u8, b: u8 }", "b")
+        checkConflict("enum E { A|, B }", "B")
+        checkConflict("enum E { A|, C }\nfn E.B() {}", "B")
+        checkConflict("struct A {}\nfn A.a|(x: A) {}\nfn A.b(x: A) {}", "b")
+        checkConflict("trait T { fn a|(x: Self); fn b(x: Self); }", "b")
+        // `a.b()` could mean either
+        checkConflict("trait T { fn a|(x: Self); }\nstruct A {}\nfn A.b(x: A) {}\nimpl T for A { fn a(x: A) {} }", "b")
+        checkConflict("struct A| {}", "u64")
+        checkRename("struct A { a|: u8 }\nfn A.b(x: A) { x.a }", "b", "struct A { b: u8 }\nfn A.b(x: A) { x.b }")
+        checkRename("struct A { a: u8 }\nstruct B { b: u8 }\nfn A.c|(x: A) {}\nfn B.d(x: B) {}\nfn d() {}", "d", "struct A { a: u8 }\nstruct B { b: u8 }\nfn A.d(x: A) {}\nfn B.d(x: B) {}\nfn d() {}")
+    }
+
+    fun testRenameToTakenNameInOtherFiles() {
+        myFixture.addFileToProject("b.blood", "namespace n\nfn b() {}\n")
+        myFixture.addFileToProject("c.blood", "namespace m\nfn c() {}\n")
+        checkConflict("namespace n\nfn a|() {}\n", "b")
+        checkRename("namespace n\nfn a|() {}\n", "c", "namespace n\nfn c() {}\n")
+        // Another program
+        myFixture.addFileToProject("p/package.blood", "Package { name: \"p\" }")
+        myFixture.addFileToProject("p/d.blood", "namespace n\nfn d() {}\n")
+        checkRename("namespace n\nfn a|() {}\n", "d", "namespace n\nfn d() {}\n")
+    }
+
+    /** The code still compiles then, and does something else. */
+    fun testRenameToHiddenName() {
+        checkConflict("const a|: u8 = 1\nfn f(b: u8) { a + b }", "b")
+        checkConflict("fn a|() {}\nfn f() { let b = 1\n a() }", "b")
+        checkRename("const a|: u8 = 1\nfn f(b: u8) { b }\nfn g() { a }", "b", "const b: u8 = 1\nfn f(b: u8) { b }\nfn g() { b }")
+        checkRename("struct A { a|: u8 }\nfn f(x: A, b: u8) { x.a + b }", "b", "struct A { b: u8 }\nfn f(x: A, b: u8) { x.b + b }")
+        myFixture.addFileToProject("in.blood", "namespace n.in\nfn b() {}\nfn f() { a() }\n")
+        checkConflict("namespace n\nfn a|() {}\n", "b")
+    }
+
+    fun testRenameHidesOuterName() {
+        myFixture.addFileToProject("n.blood", "namespace n\nfn b() {}\n")
+        val use = myFixture.addFileToProject("use.blood", "namespace n.in\nfn f() { b() }\n")
+        checkConflict("namespace n.in\nfn a|() {}\n", "b")
+        assertEquals("namespace n.in\nfn f() { b() }\n", use.text)
+        myFixture.addFileToProject("other.blood", "namespace m\nfn f() { n.b() }\n")
+        checkRename("namespace m\nfn a|() {}\n", "b", "namespace m\nfn b() {}\n")
     }
 
     fun testRenameOfGuesses() {

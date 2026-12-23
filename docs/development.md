@@ -13,6 +13,7 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `psi/Psi.kt` | `NamedElement` for all that has a name, `Kind` for what it is, `ReferenceElement` for each mention |
 | `psi/Index.kt` | `DeclarationIndex`: where each name is declared, by its name, full path, container, implemented type, and for the prelude |
 | `psi/BloodReference.kt` | What a name means: variables, then paths, then members |
+| `psi/Implementations.kt` | Which functions implement one of a trait or a service |
 | `psi/Types.kt`, `psi/Members.kt` | Simple types of expressions, and all that a type or a namespace has |
 | `features/`, `Editing.kt` | The IDE's features, registered in `plugin.xml` |
 | `run/` | The commands behind the icons in the gutter |
@@ -24,6 +25,8 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 - **The parser leaves types and expressions as flat runs** of names and brackets. So `Types` reads backwards from a `.`.
 - **Resolving a name must not parse unrelated files.** Ask `DeclarationIndex` first, choose among its `Place`s, and only then get the element.
 - **Raise `DeclarationIndex.getVersion()` when what it stores changes**, which includes the parser and the order of `Kind`.
+- **No long search in one read action.** The window freezes as soon as something wants to write. `Implementations` asks the index for the name,
+  since a search for all mentions of a service froze a big project for 7 seconds.
 - **Lookahead and recursion have limits** (`MAX_AHEAD`, `MAX_DEPTH`). Without them, broken code hangs the editor.
 - **References are soft**, and a name that is too ambiguous leads nowhere (`MAX_CHOICES`) rather than to a guess.
 - **The compiler's errors don't use `ExternalAnnotator`.** The IDE asks one only after a change of the text, and not reliably after a save, even
@@ -61,7 +64,8 @@ the labels and 97.6% of the members lead to a declaration. The test fails somewh
 don't lower them to make a change pass.
 
 No test runs the real `blood`: the screenshot tool does. After a change to resolving or to Rename, it is worth it to rename some hundred random
-declarations in packages of a copy of Blood, and to run `blood check` on each result. That found four bugs that no other test had.
+declarations in packages of a copy of Blood, and to run `blood check` on each result. That found most of Rename's bugs, which no other test had.
+Rename those with a warning too, to see whether it is right. Dialogs and freezes show only in a real IDE with a big project.
 
 ## Pictures and video
 

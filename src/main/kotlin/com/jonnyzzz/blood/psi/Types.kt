@@ -183,6 +183,8 @@ object Types {
     }
 
     private fun ofCall(callee: ReferenceElement, depth: Int): BloodType? {
+        // The compiler has it for each type
+        if (callee.text == "clone") receiver(callee, depth)?.let { return it }
         val target = targets(callee).singleOrNull() ?: return null
         return when (target.kind) {
             Kind.FUNCTION -> at(result(target), known(target, callee, depth))
