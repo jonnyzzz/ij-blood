@@ -197,7 +197,7 @@ class BloodParser : PsiParser {
                 TokenType.BAD_CHARACTER -> {
                     val marker = b.mark()
                     val text = b.tokenText
-                    advance()
+                    while (at(TokenType.BAD_CHARACTER)) advance()
                     marker.error(if (text == "'") "A character needs a closing '" else "Unexpected '$text'")
                 }
                 T.OPERATOR -> if (b.tokenText == "/" && charBehind() == '*') {
@@ -210,10 +210,11 @@ class BloodParser : PsiParser {
             }
         }
 
+        /** One error for all that stand together: the IDE takes quadratic time for errors without anything between them. */
         private fun unexpected() {
             val marker = b.mark()
             val text = b.tokenText
-            advance()
+            do advance() while (b.tokenType in CLOSERS && b.tokenType !in closers)
             marker.error("Unexpected '$text'")
         }
 

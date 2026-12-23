@@ -1,7 +1,7 @@
 package com.jonnyzzz.blood.tool
 
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
-import com.google.gson.JsonSyntaxException
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.execution.ExecutionException
 import com.intellij.ide.trustedProjects.TrustedProjects
@@ -64,19 +64,21 @@ data class Diagnostic(val message: String, val path: String, val line: Int, val 
     }
 
     companion object {
+        private const val MAX_TEXT = 4000
         private val PLACE = Regex("^(?:\\[\\w+] rejected )?(.*?)(?: \\([^()]*\\))? at (\\S.*):(\\d+):(\\d+)(?: \\(expr \\d+\\))?$")
 
         /** Reads the output of `blood check --json`. */
         fun parse(output: String): List<Diagnostic> {
             val found = try {
                 JsonParser.parseString(output).takeIf { it.isJsonObject }?.asJsonObject?.get("diagnostics")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
-            } catch (_: JsonSyntaxException) {
+            } catch (_: JsonParseException) {
                 return emptyList()
             }
             return found.filter { it.isJsonPrimitive }.mapNotNull { diagnostic ->
-                val text = diagnostic.asString
                 // Then follows a copy of the code
-                val place = PLACE.matchEntire(text.lineSequence().first()) ?: return@mapNotNull null
+                val text = diagnostic.asString.lineSequence().first()
+                // The place is at the end
+                val place = PLACE.matchEntire(if (text.length > MAX_TEXT) text.take(MAX_TEXT / 2) + "..." + text.takeLast(MAX_TEXT / 2) else text) ?: return@mapNotNull null
                 val (message, path, line, column) = place.destructured
                 Diagnostic(message, path, line.toIntOrNull() ?: return@mapNotNull null, column.toIntOrNull() ?: return@mapNotNull null)
             }
@@ -161,7 +163,7 @@ class Checks(private val project: Project, private val scope: CoroutineScope) {
             logger<Checks>().warn("blood check took over ${TIMEOUT / 1000} s, so it won't run again until the project is reopened")
             return false
         }
-        val found = Diagnostic.parse(output.stdout).filter { it.path == request.path.removePrefix("./") }
+        val found = Diagnostic.parse(output.stdout).filter { it.path == request.path.removePrefix("./") }.take(MAX_SHOWN)
         return readAction {
             // For another text, the places would be wrong. It is checked when it is saved
             if (!file.isValid || request.document.modificationStamp != request.stamp || !isShown(file)) return@readAction false
@@ -185,6 +187,9 @@ class Checks(private val project: Project, private val scope: CoroutineScope) {
 
     private companion object {
         const val TIMEOUT = 60_000
+
+        /** Nobody reads more, and the IDE gets slow with thousands of errors in one place. */
+        const val MAX_SHOWN = 500
     }
 }
 

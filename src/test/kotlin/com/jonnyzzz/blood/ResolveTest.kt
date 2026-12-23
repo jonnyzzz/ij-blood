@@ -63,6 +63,20 @@ class ResolveTest : BasePlatformTestCase() {
         check("fn f() { <use>a\n let a = 1 }")
     }
 
+    /** `a < b` compares, and `a<b>()` calls. */
+    fun testFieldAndFunction() {
+        check("struct S { <def>size: u64 }\nfn S.size(s: S) -> u64 { s.<use>size }")
+        check("struct S { size: u64 }\nfn S.<def>size(s: S) -> u64 { s.<use>size() }")
+        check("struct S { size: u64 }\nfn S.<def>size(s: S) -> u64 { S.<use>size(s) }")
+        check("struct S { <def>size: u64 }\nfn S.size(s: S) -> u64 { if s.<use>size < 3 { 1 } else { 2 } }")
+        check("struct S { size: u64 }\nfn S.<def>size<T>(s: S) -> u64 { s.<use>size<u8>() }")
+    }
+
+    fun testLists() {
+        check("enum A { Json }\nenum B { <def>Json }\nfn f() { let a: [B] = [.Json, .<use>Json] }")
+        check("enum A { Json }\nenum B { <def>Json }\nfn g(a: [[B]]) {}\nfn f() { g([[.<use>Json]]) }")
+    }
+
     fun testControl() {
         check("fn f() { for <def>a in b { <use>a } }")
         check("fn f(<def>a: u8) { for a in <use>a {} }")

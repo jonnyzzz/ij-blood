@@ -106,6 +106,21 @@ class ToolTest : BasePlatformTestCase() {
         for (broken in listOf("", "{", "[]", "null", "{\"diagnostics\": 1}", "error: no")) assertEmpty(Diagnostic.parse(broken))
     }
 
+    fun testExtremeDiagnostics() {
+        val start = System.nanoTime()
+        fun parse(text: String) = Diagnostic.parse("{\"diagnostics\":[\"$text at a.blood:1:2\"]}")
+        assertEmpty(Diagnostic.parse("[".repeat(200_000)))
+        assertEmpty(Diagnostic.parse("{\"diagnostics\":" + "[".repeat(200_000) + "]".repeat(200_000) + "}"))
+        assertEmpty(Diagnostic.parse("{\"diagnostics\":[null,{},[],true,\"\",\"x at a.blood:1:99999999999\"]}"))
+        for (text in listOf("x".repeat(1_000_000), " at ".repeat(100_000), " (".repeat(100_000), "() at a:1:1".repeat(50_000))) {
+            val found = parse("e: $text").single()
+            assertEquals(1 to 2, found.line to found.column)
+            assertTrue(found.message.length < 5000)
+        }
+        val time = (System.nanoTime() - start) / 1_000_000
+        assertTrue("$time ms", time < 5_000)
+    }
+
     /** The compiler counts characters, of which some are two in the editor. */
     fun testPlaces() {
         myFixture.configureByText("a.blood", "\nfn c() { \"é😀 \${zz}\" }\n")

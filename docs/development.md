@@ -60,7 +60,8 @@ At Blood's commit `bcce56d`, all 5,931 files parse without problems. In every ei
 the labels and 97.6% of the members lead to a declaration. The test fails somewhat below that. Raise these limits when resolving gets better, and
 don't lower them to make a change pass.
 
-No test runs the real `blood`: the screenshot tool does.
+No test runs the real `blood`: the screenshot tool does. After a change to resolving or to Rename, it is worth it to rename some hundred random
+declarations in packages of a copy of Blood, and to run `blood check` on each result. That found four bugs that no other test had.
 
 ## Pictures and video
 

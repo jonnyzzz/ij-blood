@@ -222,8 +222,9 @@ internal fun isShorthand(element: PsiElement): Boolean {
     return literalOwner(block) != null
 }
 
-/** The `Point` of `Point { x: 1 }`, or of `Point<u8> { x: 1 }`. */
+/** The `Point` of `Point { x: 1 }`, or of `Point<u8> { x: 1 }`, but not the `MAX` of `if x == MAX { x }`. */
 internal fun literalOwner(block: PsiElement): ReferenceElement? {
+    if (block.parent.elementType === BloodElements.CONTROL) return null
     val before = back(block)
     val owner = if (before.elementType === BloodTokens.GT || before.elementType === BloodTokens.GT_GT) behindArguments(before!!) else before
     return (owner as? ReferenceElement)?.takeIf { plainName(it.text).firstOrNull()?.isUpperCase() == true }

@@ -1,11 +1,14 @@
 package com.jonnyzzz.blood
 
+import com.intellij.codeInsight.completion.CompletionType
+import com.intellij.codeInsight.lookup.LookupManager
 import com.intellij.lang.LanguageParserDefinitions
 import com.intellij.lang.PsiBuilderFactory
 import com.intellij.openapi.application.ReadAction
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.IdempotenceChecker
+import com.jonnyzzz.blood.psi.NamedElement
 import com.jonnyzzz.blood.psi.ReferenceElement
 import com.jonnyzzz.blood.psi.Types
 import com.jonnyzzz.blood.psi.targets
@@ -135,6 +138,42 @@ class PerformanceTest : BasePlatformTestCase() {
         val time = (System.nanoTime() - start) / 1_000_000
         println("Highlighted many variables and calls: $time ms")
         assertTrue("$time ms", time < 5_000)
+    }
+
+    /** Code in the middle of thousands of parameters, and in a function that has them. */
+    fun testCompletionWithManyParameters() {
+        fun parameters(name: String) = (1..5000).joinToString { "$name$it: u8" }
+        for (text in listOf("fn f(${parameters("a")}, c: <caret>u8, ${parameters("b")}) { }", "fn f(${parameters("a")}) { <caret> }")) {
+            myFixture.configureByText("c.blood", text)
+            val start = System.nanoTime()
+            myFixture.complete(CompletionType.BASIC)
+            LookupManager.getInstance(project).hideActiveLookup()
+            val time = (System.nanoTime() - start) / 1_000_000
+            println("Completed with many parameters: $time ms")
+            assertTrue("$time ms", time < 4_000)
+        }
+    }
+
+    /** Hundreds of files declare the same names, and each uses those of another. */
+    fun testManyFilesWithTheSameNames() {
+        for (number in 0 until 600) myFixture.addFileToProject("p${number / 50}/m$number.blood", """
+            namespace p.m$number
+            pub struct Item { id: u64, next: p.m${(number * 7 + 1) % 600}.Item }
+            pub trait Show { fn show(x: Self) -> str; }
+            pub fn new(id: u64) -> Item { Item { id, next: p.m${(number * 7 + 1) % 600}.new(id) } }
+            pub fn Item.size(i: Item) -> u64 { i.id }
+            impl Show for Item { fn show(x: Item) -> str { "" } }
+            fn main() { let i = new(1); i.next.next.size(); i.show(); i.unknown() }
+        """.trimIndent())
+        myFixture.configureFromTempProjectFile("p3/m170.blood")
+        val start = System.nanoTime()
+        myFixture.doHighlighting()
+        val names = PsiTreeUtil.findChildrenOfType(myFixture.file, ReferenceElement::class.java)
+        assertEquals(listOf("p.m${((170 * 7 + 1) % 600 * 7 + 1) % 600}.Item.size"), targets(names.last { it.text == "size" }).map { it.path })
+        assertEquals(1, myFixture.findUsages(PsiTreeUtil.findChildrenOfType(myFixture.file, NamedElement::class.java).first { it.name == "new" }).count { it.file == myFixture.file })
+        val time = (System.nanoTime() - start) / 1_000_000
+        println("Checked many files with the same names: $time ms")
+        assertTrue("$time ms", time < 10_000)
     }
 
     fun testLongLineWithoutPlace() {

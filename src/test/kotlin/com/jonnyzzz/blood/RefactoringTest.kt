@@ -36,6 +36,26 @@ class RefactoringTest : BasePlatformTestCase() {
         checkRename("struct P { x|: u8 }\nfn f(p: P) { let P { x } = p\n x + p.x }", "y", "struct P { y: u8 }\nfn f(p: P) { let P { y: x } = p\n x + p.y }")
     }
 
+    /** The braces are the block of the `if`, and no value of a type `MAX`. */
+    fun testRenameInHead() {
+        checkRename("const MA|X: u64 = 9\nfn f(x: u64) -> u64 { if x >= MAX { MAX } else { x } }", "TOP", "const TOP: u64 = 9\nfn f(x: u64) -> u64 { if x >= TOP { TOP } else { x } }")
+        checkRename("const MA|X: u64 = 9\nfn f(x: u64) { g(x, if x >= MAX { MAX } else { x }); while x < MAX { MAX } }", "TOP", "const TOP: u64 = 9\nfn f(x: u64) { g(x, if x >= TOP { TOP } else { x }); while x < TOP { TOP } }")
+    }
+
+    /** Only the compiler knows all that has to change then. */
+    fun testRenameOfImplementations() {
+        checkConflict("trait T { fn go|(x: Self); }\nstruct A {}\nimpl T for A { fn go(x: A) {} }", "run")
+        checkConflict("trait T { fn go(x: Self); }\nstruct A {}\nimpl T for A { fn go|(x: A) {} }", "run")
+        checkConflict("service S { fn go|(x: u8); }\nlayer L(): S { fn go(x: u8) {} }", "run")
+        checkConflict("service S { fn go(x: u8); }\nlayer L(): S { fn go|(x: u8) {} }", "run")
+    }
+
+    fun testRenameOfGuesses() {
+        val types = "struct A {}\nstruct B {}\nfn A.go|(a: A) {}\nfn B.go(b: B) {}\n"
+        checkConflict(types + "fn f(x: Unknown) { x.y.go() }", "run")
+        checkRename(types + "fn f(a: A, b: B) { a.go(); b.go() }", "run", types.replace("A.go|", "A.run") + "fn f(a: A, b: B) { a.run(); b.go() }")
+    }
+
     // Safe Delete
 
     private fun checkDelete(before: String, after: String) {

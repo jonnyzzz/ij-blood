@@ -18,6 +18,7 @@ import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodTokens
 import com.jonnyzzz.blood.BloodWords
+import java.lang.ref.Reference
 
 /** Finds what a name means. Types are inferred only in simple cases, so a method may have several targets, and it is soft. */
 class BloodReference(element: ReferenceElement) : PsiPolyVariantReferenceBase<PsiElement>(element, wholeRange(element), true) {
@@ -43,7 +44,7 @@ class BloodReference(element: ReferenceElement) : PsiPolyVariantReferenceBase<Ps
 /**
  * What `a.b().c` means depends on `a.b()`, and that on `a`, which may be a variable that depends on others. Thousands of these would
  * overflow the stack. But all of them are further up in the function, so past [LIMIT] they are found from the top on, and each finds
- * those before it in the IDE's cache.
+ * those before it in the IDE's cache. The cache forgets a reference that nobody else has, so they are kept until then.
  */
 private object Nesting {
     private const val LIMIT = 20
@@ -52,17 +53,21 @@ private object Nesting {
     fun <T> within(element: PsiElement, find: () -> T): T {
         val before = depth.get()
         depth.set(before + 1)
+        val kept = ArrayList<BloodReference>()
         try {
             if (before == LIMIT) {
                 val declaration = generateSequence(element) { it.parent }.first { it.parent is BloodFile || it.parent == null }
                 for (earlier in SyntaxTraverser.psiTraverser(declaration).filter(ReferenceElement::class.java)) {
                     if (earlier === element) break
                     ProgressManager.checkCanceled()
-                    (earlier.reference as BloodReference).multiResolve(false)
+                    val reference = earlier.reference as BloodReference
+                    kept.add(reference)
+                    reference.multiResolve(false)
                 }
             }
             return find()
         } finally {
+            Reference.reachabilityFence(kept)
             depth.set(before)
         }
     }
@@ -84,6 +89,8 @@ internal fun targets(element: PsiElement?): List<NamedElement> =
 
 object BloodScope {
     private const val MAX_CHOICES = 8
+    private const val MAX_PATH = 100
+    private const val MAX_ARGUMENTS = 100
     private const val MAX_ALIASES = 20
 
     fun resolve(element: ReferenceElement): List<PsiElement> {
@@ -100,7 +107,7 @@ object BloodScope {
         if (before.elementType === BloodTokens.DOT) {
             val dot = before!!
             if (isLeading(dot)) return variants(dot, name)
-            return behindDot(element, dot, name)
+            return fitting(behindDot(element, dot, name), element)
         }
         if (next(element).elementType === BloodTokens.COLON) label(element, name)?.let { return it }
         return unqualified(element, name)
@@ -150,6 +157,14 @@ object BloodScope {
 
     // Names behind a dot
 
+    /** A type may have a field and a function of the same name: `a.size` is the field, and `a.size()` calls the function. */
+    private fun fitting(found: List<PsiElement>, element: PsiElement): List<PsiElement> {
+        if (found.size < 2) return found
+        val isCall = isCalled(element)
+        val (functions, others) = found.partition { (it as? NamedElement)?.kind == Kind.FUNCTION }
+        return if (functions.isEmpty() || others.none { (it as? NamedElement)?.kind == Kind.FIELD }) found else if (isCall) functions else others
+    }
+
     private fun behindDot(element: ReferenceElement, dot: PsiElement, name: String): List<PsiElement> {
         val before = back(dot)!!
         if (before.elementType === BloodTokens.KEYWORD && before.text == "Self") return Types.own(before)?.let { member(it, name, element) }.orEmpty()
@@ -157,6 +172,8 @@ object BloodScope {
         if (qualifier is ReferenceElement) {
             val path = pathTo(qualifier)
             if (path != null && !isVariable(path.first())) {
+                // Each of its names would make a text of all before it
+                if (path.size > MAX_PATH) return emptyList()
                 byPath(path.map { plainName(it.text) } + name, element).let { if (it.isNotEmpty()) return it }
                 for (owner in targets(qualifier)) {
                     if (owner.kind == Kind.NAMESPACE) continue
@@ -174,6 +191,25 @@ object BloodScope {
         val type = Types.of(before)
         if (type != null) return member(type, name, element).ifEmpty { ofTraits(name, element) }
         return guess(name, element)
+    }
+
+    /** Whether arguments follow, maybe behind type arguments: `a<b, c>(..)`, and not `a < b`. */
+    private fun isCalled(element: PsiElement): Boolean {
+        var part = next(element)
+        if (part.elementType === BloodTokens.LT) {
+            var angles = 0
+            for (step in 0..MAX_ARGUMENTS) {
+                when (part.elementType) {
+                    BloodTokens.LT -> angles++
+                    BloodTokens.GT -> angles--
+                    BloodTokens.GT_GT -> angles -= 2
+                    null, BloodTokens.OPERATOR, BloodTokens.SEMICOLON, BloodTokens.EQ, BloodTokens.KEYWORD -> return false
+                }
+                part = next(part)
+                if (angles <= 0) break
+            }
+        }
+        return part.elementType === BloodElements.BLOCK && part?.firstChild.elementType === BloodTokens.LPAREN
     }
 
     /** Fields and functions of types with that name, if only a few may be meant. */
@@ -356,9 +392,10 @@ object BloodScope {
     /** The `x` of `let x = a` and of `for x in a` isn't in scope in `a`. */
     private fun isDeclaredFor(pattern: PsiElement, code: PsiElement): Boolean {
         val owner = pattern.parent
+        // First, as a function may have thousands of parameters
+        if (owner.elementType !== BloodElements.LET && owner.elementType !== BloodElements.COMPREHENSION) return false
         if (firstPattern(owner) !== pattern) return false
         if (owner.elementType === BloodElements.LET) return true
-        if (owner.elementType !== BloodElements.COMPREHENSION) return false
         return generateSequence(next(pattern)) { next(it) }.takeWhile { it.textRange.startOffset < code.textRange.startOffset }.none { it.elementType === BloodTokens.KEYWORD && it.text == "if" }
     }
 

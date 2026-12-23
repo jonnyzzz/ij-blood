@@ -19,7 +19,8 @@
         <li>Rename warns if the code would then mean another variable, or if package.blood starts with the function</li>
         <li>Safe Delete keeps the function that package.blood starts with</li>
         <li>Labels in calls lead to the fields of the last argument, as Blood reads them</li>
-        <li>No more endless completion for type aliases that stand for each other, and fast highlighting of very long functions</li>
+        <li>Rename tells a field from a function of the same name, and warns if a trait or a service needs the same change</li>
+        <li>Huge and badly broken files stay fast, and no longer break completion</li>
         <li>Code runs only in trusted projects</li>
     </ul>
     <p><a href="https://github.com/jonnyzzz/ij-blood/blob/main/RELEASE_NOTES.md">All release notes</a></p>
@@ -56,7 +57,7 @@
         <targetElementEvaluator language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceTargets"/>
         <vetoRenameCondition implementation="com.jonnyzzz.blood.features.RenameVeto"/>
         <renamePsiElementProcessor implementation="com.jonnyzzz.blood.features.RenameVariable" order="first"/>
-        <renamePsiElementProcessor implementation="com.jonnyzzz.blood.features.RenameFunction" order="first"/>
+        <renamePsiElementProcessor implementation="com.jonnyzzz.blood.features.RenameDeclaration" order="first"/>
         <lang.refactoringSupport language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceRefactoringSupport"/>
         <refactoring.safeDeleteProcessor implementation="com.jonnyzzz.blood.features.SafeDelete"/>
         <codeInsight.daemonBoundCodeVisionProvider implementation="com.jonnyzzz.blood.features.UsageCounts"/>

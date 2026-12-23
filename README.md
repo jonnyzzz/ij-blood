@@ -41,7 +41,7 @@ or endorsed by [Anomaly](https://github.com/anomalyco/blood) or JetBrains.
 - The compiler's errors are those of the saved file. While you type, the plugin itself reports only broken syntax ([#3](https://github.com/jonnyzzz/ij-blood/issues/3)).
 - To check a file, the plugin runs `blood check`, which keeps its data in a folder `.blood` next to `package.blood` ([#5](https://github.com/jonnyzzz/ij-blood/issues/5)). Add that to your
   `.gitignore`. It runs only in projects that you trust, and you can turn it off in the settings.
-- Renaming a function of a trait doesn't rename it in the trait's implementations, nor the other way round ([#2](https://github.com/jonnyzzz/ij-blood/issues/2)).
+- Renaming a function of a trait doesn't rename it in the trait's implementations, nor the other way round. It warns then ([#2](https://github.com/jonnyzzz/ij-blood/issues/2)).
 - Blood has no formatter yet, so there is no Reformat Code ([#1](https://github.com/jonnyzzz/ij-blood/issues/1)). There is no Introduce Variable either ([#6](https://github.com/jonnyzzz/ij-blood/issues/6)).
 - The results of tests are shown as text, and not as a tree ([#7](https://github.com/jonnyzzz/ij-blood/issues/7)).
 

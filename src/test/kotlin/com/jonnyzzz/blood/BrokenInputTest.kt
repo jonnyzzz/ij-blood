@@ -10,7 +10,11 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.util.Computable
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.util.text.StringUtil
+import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiErrorElement
+import com.intellij.psi.PsiFileFactory
+import com.intellij.psi.impl.DebugUtil
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.jonnyzzz.blood.psi.NamedElement
@@ -26,6 +30,12 @@ import kotlin.random.Random
 /** Code is broken most of the time that it is typed, and none of that may fail, lose text or hang. */
 class BrokenInputTest : BasePlatformTestCase() {
     private val examples = File("src/test/testData/blood").walk().filter { it.extension == "blood" }.sorted().toList()
+
+    override fun setUp() {
+        super.setUp()
+        // The first use starts services of the IDE, which may need this thread, and it waits in [within]
+        parse("fn f() {}")
+    }
 
     /** On a thread of its own, with a stack like that of the IDE's threads, so that the test ends even if the parser doesn't. */
     private fun <T> within(seconds: Long, what: String, action: () -> T): T {
@@ -137,6 +147,54 @@ class BrokenInputTest : BasePlatformTestCase() {
                 val seconds = (System.nanoTime() - start) / 1_000_000_000
                 assertTrue("$name, cut at $end, takes $seconds s", seconds < 10)
             }
+        }
+    }
+
+    /** What the IDE makes of a change is what it makes of the whole new text. */
+    fun testTypingIsLikeOpening() {
+        val pieces = listOf("(", ")", "{", "}", "[", "]", "\"", "\"\"\"", "\${", "$", "|", "=>", ".", "<", "@", ",", "\n", "\n}\n", "let x = ", "match a { ", "fn f() {", "impl A {", "test \"", "r#\"", "//", "\\", "pub ", "namespace a\n", "'")
+        for (example in examples) {
+            val file = myFixture.configureByText("t.blood", example.readText())
+            val document = myFixture.editor.document
+            val random = Random(document.textLength)
+            repeat(12) { round ->
+                val at = random.nextInt(document.textLength + 1)
+                val end = if (random.nextInt(3) == 0) minOf(document.textLength, at + 1 + random.nextInt(40)) else at
+                WriteCommandAction.runWriteCommandAction(project) {
+                    document.replaceString(at, end, if (end > at && random.nextBoolean()) "" else pieces.random(random))
+                    PsiDocumentManager.getInstance(project).commitAllDocuments()
+                }
+                val fresh = PsiFileFactory.getInstance(project).createFileFromText("t.blood", BloodLanguage, document.text)
+                assertEquals("${example.name}, round $round", DebugUtil.psiToString(fresh, true), DebugUtil.psiToString(file, true))
+            }
+        }
+    }
+
+    /** Files that nobody writes, but that a program, a wrong name or a cat on the keyboard makes. */
+    fun testEditorOnOddFiles() {
+        for ((name, text) in listOf(
+            "empty" to "", "blank" to "\t\n".repeat(50_000), "a byte order mark" to "\uFEFFnamespace a\nfn f() {}\n", "zeros" to "\u0000".repeat(20_000), "half characters" to "\uD83D".repeat(20_000),
+            "emoji" to "fn f() { " + "\uD83D\uDE00".repeat(20_000) + " }", "accents" to "fn f() { a" + "\u0301".repeat(20_000) + " }", "closers" to "}".repeat(30_000), "other closers" to "({[)}]".repeat(5000),
+            "Windows" to "fn f() {\r\n    let x = 1\r\n}\r\n".repeat(1000), "bytes" to String(Random(1).nextBytes(50_000), Charsets.ISO_8859_1), "HTML" to "<html><body class=\"a\">it's {a} & 'b'</body></html>\n".repeat(500),
+            "a merge conflict" to "fn f() {\n<<<<<<< HEAD\n    a\n=======\n    b\n>>>>>>> x\n}\n".repeat(200), "a long line" to "fn f(a: u8) { " + "let x = a + 1; ".repeat(5000) + "}", "a long comment" to "// " + "word ".repeat(100_000),
+            "a long path" to "fn f() { a" + ".b".repeat(20_000) + " }", "deep types" to "fn f(a: " + "Vec<".repeat(5000) + "u8" + ">".repeat(5000) + ") { a.b }", "a raw string" to "fn f() { r" + "#".repeat(20_000) + "\"a\" }",
+            "strange escapes" to "test \"\\u{FFFFFFFFFFFFFFF}\\u{}\\u{110000}\\u{D800}\\\" {}\ntest \"\\u{FFFFFFF}\\u{D800}\" {}\n", "circles" to "type A<T> = B<A<T>>\ntype B<T> = A<B<T>>\nstruct S { s: S }\nfn f(a: A<u8>, s: S) { a.b.c; s.s.s.x }",
+        )) {
+            val start = System.nanoTime()
+            myFixture.configureByText("odd.blood", StringUtil.convertLineSeparators(text))
+            for (offset in listOf(myFixture.file.textLength / 2, myFixture.file.textLength)) {
+                myFixture.editor.caretModel.moveToOffset(offset)
+                myFixture.doHighlighting()
+                myFixture.complete(CompletionType.BASIC)
+                LookupManager.getInstance(project).hideActiveLookup()
+                myFixture.type("a.(\"$")
+                myFixture.type("{\n")
+                myFixture.breadcrumbsAtCaret
+            }
+            myFixture.doHighlighting()
+            val time = (System.nanoTime() - start) / 1_000_000
+            println("Checked a file with $name: $time ms")
+            assertTrue("$name: $time ms", time < 20_000)
         }
     }
 
