@@ -6,6 +6,7 @@ import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.CodeInsightFixtureTestCase
+import com.intellij.testFramework.fixtures.impl.CodeInsightTestFixtureImpl
 import com.intellij.testFramework.builders.EmptyModuleFixtureBuilder
 import com.jonnyzzz.blood.tool.BloodSettings
 import java.nio.file.Files
@@ -15,6 +16,8 @@ import java.nio.file.Path
 class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
     override fun setUp() {
         super.setUp()
+        // A check may end while the test waits for the highlighting, and then has it run again, as in the IDE
+        (myFixture as CodeInsightTestFixtureImpl).canChangeDocumentDuringHighlighting(true)
         myFixture.addFileToProject("package.blood", "Package { name: \"p\" }")
     }
 

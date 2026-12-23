@@ -2,11 +2,13 @@ package com.jonnyzzz.blood
 
 import com.intellij.lang.LanguageParserDefinitions
 import com.intellij.lang.PsiBuilderFactory
+import com.intellij.openapi.application.ReadAction
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.IdempotenceChecker
 import com.jonnyzzz.blood.psi.ReferenceElement
 import com.jonnyzzz.blood.psi.Types
+import com.jonnyzzz.blood.psi.targets
 import java.io.File
 
 /**
@@ -92,5 +94,34 @@ class PerformanceTest : BasePlatformTestCase() {
         val time = (System.nanoTime() - start) / 1_000_000
         println("Checked long chains: $time ms")
         assertTrue("$time ms", time < 20_000)
+    }
+
+    /** With nothing in the cache, and with the small stack that a thread of the IDE has. */
+    private fun resolveLast(text: String, name: String): List<String?> {
+        val last = PsiTreeUtil.findChildrenOfType(myFixture.configureByText("c.blood", text), ReferenceElement::class.java).last { it.text == name }
+        var found: Result<List<String?>>? = null
+        val thread = Thread(null, { found = runCatching { ReadAction.compute<List<String?>, Throwable> { targets(last).map { it.path } } } }, "small stack", 512 * 1024)
+        val start = System.nanoTime()
+        thread.start()
+        thread.join()
+        val time = (System.nanoTime() - start) / 1_000_000
+        println("Resolved the last $name: $time ms")
+        assertTrue("$time ms", time < 10_000)
+        return found!!.getOrThrow()
+    }
+
+    private val types = "namespace c\nstruct A { a: A }\nfn A.f(a: A) -> A { a }\n"
+
+    fun testEndOfLongChain() =
+        assertEquals(listOf("c.A.f"), resolveLast(types + "fn g(a: A) {\n    a" + ".a.f()".repeat(3000) + "\n}\n", "f"))
+
+    fun testEndOfManyVariables() =
+        assertEquals(listOf("c.A.f"), resolveLast(types + "fn g(a: A) {\n" + "    let a = a.f()\n".repeat(3000) + "}\n", "f"))
+
+    fun testManyAliases() {
+        val aliases = (1..3000).joinToString("") { "type B$it = B${it + 1}\n" }
+        resolveLast(types + aliases + "fn g(b: B1) { b.f() }\n", "f")
+        // Each stands for the other
+        assertEquals(emptyList<String>(), resolveLast(types + "type C = D\ntype D = C\nfn g(c: C) { c.zz() }\n", "zz"))
     }
 }

@@ -1,10 +1,12 @@
 package com.jonnyzzz.blood.psi
 
+import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementResolveResult
 import com.intellij.psi.PsiPolyVariantReferenceBase
 import com.intellij.psi.PsiReferenceBase
 import com.intellij.psi.ResolveResult
+import com.intellij.psi.SyntaxTraverser
 import com.intellij.psi.impl.source.resolve.ResolveCache
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.CachedValueProvider
@@ -23,15 +25,44 @@ class BloodReference(element: ReferenceElement) : PsiPolyVariantReferenceBase<Ps
     override fun equals(other: Any?): Boolean = other is BloodReference && other.element == element
     override fun hashCode(): Int = element.hashCode()
 
-    override fun multiResolve(incompleteCode: Boolean): Array<ResolveResult> =
+    override fun multiResolve(incompleteCode: Boolean): Array<ResolveResult> = Nesting.within(element) {
         ResolveCache.getInstance(element.project).resolveWithCaching(this, { reference, _ ->
             PsiElementResolveResult.createResults(BloodScope.resolve(reference.element as ReferenceElement))
         }, true, incompleteCode)
+    }
 
     override fun handleElementRename(newElementName: String): PsiElement {
         val leaf = element.firstChild
         if (isShorthand(element)) replaceName(leaf, "${leaf.text}: $newElementName", BloodElements.PATTERN) else replaceName(leaf, newElementName)
         return element
+    }
+}
+
+/**
+ * What `a.b().c` means depends on `a.b()`, and that on `a`, which may be a variable that depends on others. Thousands of these would
+ * overflow the stack. But all of them are further up in the function, so past [LIMIT] they are found from the top on, and each finds
+ * those before it in the IDE's cache.
+ */
+private object Nesting {
+    private const val LIMIT = 20
+    private val depth = ThreadLocal.withInitial { 0 }
+
+    fun <T> within(element: PsiElement, find: () -> T): T {
+        val before = depth.get()
+        depth.set(before + 1)
+        try {
+            if (before == LIMIT) {
+                val declaration = generateSequence(element) { it.parent }.first { it.parent is BloodFile || it.parent == null }
+                for (earlier in SyntaxTraverser.psiTraverser(declaration).filter(ReferenceElement::class.java)) {
+                    if (earlier === element) break
+                    ProgressManager.checkCanceled()
+                    (earlier.reference as BloodReference).multiResolve(false)
+                }
+            }
+            return find()
+        } finally {
+            depth.set(before)
+        }
     }
 }
 
@@ -51,6 +82,7 @@ internal fun targets(element: PsiElement?): List<NamedElement> =
 
 object BloodScope {
     private const val MAX_CHOICES = 8
+    private const val MAX_ALIASES = 20
 
     fun resolve(element: ReferenceElement): List<PsiElement> {
         val name = plainName(element.text)
@@ -164,13 +196,14 @@ object BloodScope {
 
     private fun isVariable(name: PsiElement): Boolean = plainName(name.text).let { text -> variables(name).any { it.kind == Kind.BINDING && it.name == text } }
 
-    /** What a value of [type] has as [name]. */
-    internal fun member(type: BloodType, name: String, from: PsiElement): List<NamedElement> {
+    /** What a value of [type] has as [name]. Aliases may stand for each other, so it follows only so many: [depth] counts them. */
+    internal fun member(type: BloodType, name: String, from: PsiElement, depth: Int = 0): List<NamedElement> {
+        if (depth > MAX_ALIASES) return emptyList()
         for (declaration in Types.declarations(type)) {
             val found = when (declaration.kind) {
-                Kind.TYPE_PARAMETER -> bounds(declaration).flatMap { member(BloodType(it.name.orEmpty(), it), name, from) }
+                Kind.TYPE_PARAMETER -> bounds(declaration).flatMap { member(BloodType(it.name.orEmpty(), it), name, from, depth + 1) }
                 Kind.TYPE_ALIAS -> elements(DeclarationIndex.at(Paths.join(declaration.path, name), from.project), from)
-                    .ifEmpty { Types.aliased(declaration)?.takeIf { it.mention !== declaration }?.let { member(it, name, from) }.orEmpty() }
+                    .ifEmpty { Types.aliased(declaration)?.takeIf { it.mention !== declaration }?.let { member(it, name, from, depth + 1) }.orEmpty() }
                 else -> {
                     val own = declaration.path
                     elements(DeclarationIndex.at(Paths.join(own, name), from.project), from)
