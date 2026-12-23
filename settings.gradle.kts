@@ -19,13 +19,9 @@ plugins {
 dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
-        // Neither has the IDEs. Asking for them anyway may end the build, when Maven Central refuses GitHub's runners.
-        fun MavenArtifactRepository.withoutIdes() = content {
-            excludeGroupAndSubgroups("com.jetbrains.intellij")
-            excludeGroup("com.google.android.studio")
-        }
-        maven("https://maven-central.storage-download.googleapis.com/maven2") { withoutIdes() }
-        mavenCentral { withoutIdes() }
+        // Google's mirror has all that this build needs from Maven Central. Maven Central itself refuses GitHub's runners at times, and
+        // then the build fails, even if it only asks there for something of JetBrains that isn't there.
+        maven("https://maven-central.storage-download.googleapis.com/maven2")
         intellijPlatform {
             defaultRepositories()
             jetbrainsRuntime()
