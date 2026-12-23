@@ -128,6 +128,17 @@ class RefactoringTest : BasePlatformTestCase() {
         checkRename("struct A { a: u8 }\nstruct B { b: u8 }\nfn A.c|(x: A) {}\nfn B.d(x: B) {}\nfn d() {}", "d", "struct A { a: u8 }\nstruct B { b: u8 }\nfn A.d(x: A) {}\nfn B.d(x: B) {}\nfn d() {}")
     }
 
+    /** The functions, parameters and variables of a layer share their names. */
+    fun testRenameToTakenNameInLayer() {
+        val service = "service S { fn go(); }\n"
+        checkConflict(service + "layer L: S { let b: u8 = 1\n fn go|() {} }", "b")
+        checkConflict(service + "layer L(b: u8): S { fn go|() {} }", "b")
+        checkConflict("service S { fn go|(); }\nlayer L(b: u8): S { fn go() {} }", "b")
+        checkConflict(service + "layer L(a|: u8): S { fn go() {} }", "go")
+        checkConflict(service + "layer L: S { let a|: u8 = 1\n fn go() {} }", "go")
+        checkRename("service S { fn go|(); }\nlayer L: S { fn go() { let b = 1 } }", "b", "service S { fn b(); }\nlayer L: S { fn b() { let b = 1 } }")
+    }
+
     fun testRenameToTakenNameInOtherFiles() {
         myFixture.addFileToProject("b.blood", "namespace n\nfn b() {}\n")
         myFixture.addFileToProject("c.blood", "namespace m\nfn c() {}\n")

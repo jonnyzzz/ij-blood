@@ -134,6 +134,8 @@ class RenameDeclaration : RenamePsiElementProcessor() {
                 if (holder != null && holder.kind != Kind.LAYER) inGenerators(renamed).forEach { conflicts.putValue(it, "This text may mean ${renamed.path}") }
                 if (isEntry(renamed)) conflicts.putValue(renamed, "package.blood says that the package starts with ${renamed.path}. Change it there too")
             }
+            val layer = Implementations.holder(renamed)?.takeIf { it.elementType === BloodElements.LAYER }
+            for (variable in layer?.let { Implementations.inLayer(it, name) }.orEmpty()) if (variable.kind == Kind.BINDING) conflicts.putValue(variable, "The layer has a variable $name already")
             for (other in taken(renamed, name)) if (other !in allRenames) conflicts.putValue(other, "${other.path} exists already")
             if (!isMember(renamed)) captured(renamed, name).forEach { conflicts.putValue(it, "'$name' would mean the renamed ${renamed.kind.title} here") }
         }
@@ -201,6 +203,7 @@ class RenameVariable : RenamePsiElementProcessor() {
         val name = plainName(newName)
         val all = twins(element as NamedElement)
         if (name == element.name) return
+        for (other in Implementations.layerOf(element)?.let { Implementations.inLayer(it, name) }.orEmpty()) conflicts.putValue(other, "The layer has $name already")
         val item = generateSequence<PsiElement>(element) { it.parent }.first { it.parent is BloodFile }
         for (mention in PsiTreeUtil.findChildrenOfType(item, ReferenceElement::class.java)) {
             val text = plainName(mention.text)

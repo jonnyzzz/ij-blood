@@ -6,8 +6,10 @@ import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.actionSystem.ex.ActionUtil
 import com.intellij.psi.PsiElement
 import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.elementType
 import com.jonnyzzz.blood.BloodElements
+import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodTokens
 
 /** What a trait or a service declares, and the functions of an `impl` or a `layer` that implement it. */
@@ -49,6 +51,14 @@ object Implementations {
     /** The functions with the [name] in the braces of [holder]. */
     private fun functions(holder: PsiElement, name: String?): List<NamedElement> =
         BloodScope.body(holder)?.children.orEmpty().filterIsInstance<NamedElement>().filter { it.kind == Kind.FUNCTION && it.name == name }
+
+    /** The layer whose parameter or `let` [variable] is, and not one of its functions'. */
+    fun layerOf(variable: PsiElement): PsiElement? =
+        generateSequence(variable.parent) { it.parent }.takeWhile { it !is BloodFile }.firstOrNull { it is NamedElement }?.takeIf { it.elementType === BloodElements.LAYER }
+
+    /** What [layer] has with that [name]: its functions, parameters and `let`s share their names. */
+    fun inLayer(layer: PsiElement, name: String): List<NamedElement> =
+        functions(layer, name) + PsiTreeUtil.findChildrenOfType(layer, NamedElement::class.java).filter { it.kind == Kind.BINDING && it.name == name && layerOf(it) == layer }
 
     /** What declares [function]: itself in a trait or a service, or what it implements. */
     fun declared(function: NamedElement): List<NamedElement> {
