@@ -1,8 +1,6 @@
 # Blood Language
 
-**[☕ Treat me to a coffee](https://buy.stripe.com/00wbJ29Z91v6fWd7ZnaZi0d)** if you like the plugin.
-
-[![Build](https://github.com/jonnyzzz/ij-blood/actions/workflows/build.yml/badge.svg)](https://github.com/jonnyzzz/ij-blood/actions/workflows/build.yml)
+<a href="https://buy.stripe.com/00wbJ29Z91v6fWd7ZnaZi0d"><img align="right" src="docs/coffee.svg" alt="Treat me to a coffee" height="32"></a> [![Build](https://github.com/jonnyzzz/ij-blood/actions/workflows/build.yml/badge.svg)](https://github.com/jonnyzzz/ij-blood/actions/workflows/build.yml)
 
 **Blood Language** is a plugin for **IntelliJ IDEA**, **Android Studio** and other IntelliJ-based IDEs. It supports
 [Blood](https://blood-lang.org), a systems language with typed failures, services and contracts.
