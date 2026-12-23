@@ -1,0 +1,46 @@
+package com.jonnyzzz.blood.tool
+
+import com.intellij.execution.configurations.GeneralCommandLine
+import com.intellij.execution.process.CapturingProcessHandler
+import com.intellij.execution.process.ProcessOutput
+import com.intellij.openapi.progress.ProgressIndicator
+import com.intellij.openapi.util.SystemInfo
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.util.EnvironmentUtil
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.InvalidPathException
+import java.nio.file.Path
+
+/** The `blood` command of the user. The plugin downloads none. */
+object Toolchain {
+    /** The one from the settings, or else from the `PATH`, or else where Blood's installer puts it. */
+    fun find(): Path? {
+        val set = BloodSettings.instance.state.command.orEmpty()
+        if (set.isNotBlank()) return try {
+            Path.of(set).takeIf(Files::isExecutable)
+        } catch (_: InvalidPathException) {
+            null
+        }
+        val name = if (SystemInfo.isWindows) "blood.exe" else "blood"
+        val folders = EnvironmentUtil.getValue("PATH").orEmpty().split(File.pathSeparatorChar).filter { it.isNotBlank() }
+        for (folder in folders) try {
+            Path.of(folder, name).takeIf { Files.isRegularFile(it) && Files.isExecutable(it) }?.let { return it }
+        } catch (_: InvalidPathException) {
+            // Something else is in the `PATH`
+        }
+        return Path.of(System.getProperty("user.home"), ".blood", "bin", name).takeIf(Files::isExecutable)
+    }
+
+    /** The folder of the package with [file], where `blood` keeps its data. */
+    fun root(file: VirtualFile): VirtualFile? =
+        generateSequence(if (file.isDirectory) file else file.parent) { it.parent }.firstOrNull { it.findChild("package.blood") != null }
+
+    /** Runs it without the download of another version, which a package may ask for: only a command of the user may do that. */
+    fun run(command: Path, folder: Path, arguments: List<String>, timeout: Int, indicator: ProgressIndicator? = null): ProcessOutput {
+        val line = GeneralCommandLine(command.toString()).withParameters(arguments).withWorkingDirectory(folder).withCharset(Charsets.UTF_8)
+            .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE).withEnvironment("BLOOD_TOOLCHAIN_AUTO", "0")
+        val handler = CapturingProcessHandler(line)
+        return if (indicator == null) handler.runProcess(timeout, true) else handler.runProcessWithProgressIndicator(indicator, timeout, true)
+    }
+}

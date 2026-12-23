@@ -1,0 +1,71 @@
+# What Shot.java does, one line after the other. The window comes to the front for the list of completion, which needs the focus
+open main.blood
+# The standard library, the counts, and the compiler's first check
+wait 13000
+caret     let sum = cart|.total
+wait 1000
+
+# The video
+record
+wait 1500
+caret     for line in lines {|
+type \nlet cost = line.
+focus
+wait 500
+complete
+wait 1800
+listed
+snap completion
+type to
+wait 900
+action EditorChooseLookupItem
+wait 1500
+caret cart.|total("Ada"
+wait 900
+action QuickJavaDoc
+wait 2500
+close
+wait 300
+action GotoDeclaration
+wait 2000
+wait 500
+caret     let sum = 0|
+type \nlet half: u64 = "a half"
+wait 500
+save
+wait 1500
+error expected `u64`, found `str`
+action ShowErrorDescription
+wait 2500
+snap errors
+close
+delete \n    let half: u64 = "a half"
+wait 300
+save
+wait 2000
+caret test "a discount| in percent"
+wait 1200
+action RunClass
+wait 4000
+snap run
+wait 1500
+stop
+hide Run
+
+caret lines.is_|empty()
+action QuickJavaDoc
+wait 2500
+snap documentation
+close
+
+caret |total(line: Line)
+action FindUsages
+wait 3000
+snap usages
+hide Find
+
+window Project
+window Structure
+caret |/// The price of all
+wait 2500
+snap overview

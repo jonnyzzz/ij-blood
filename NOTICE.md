@@ -1,0 +1,73 @@
+# Blood Language Plugin
+
+Copyright 2026 Eugene Petrenko, https://jonnyzzz.com  
+Licensed under the Apache License, Version 2.0
+
+https://github.com/jonnyzzz/ij-blood
+
+This is an unofficial plugin for Blood, and isn't affiliated with or endorsed by Anomaly, which develops Blood.
+
+## Blood
+
+https://blood-lang.org, https://github.com/anomalyco/blood
+
+Blood is open-source software by Anomaly, under the MIT License below.
+
+- src/test/testData/blood has unmodified copies of the examples of Blood's skill, from skills/blood/examples in Blood's repository.
+  They are used by the tests, and are no part of the plugin that is built.
+- The plugin's lexer and parser were written for the plugin, and follow the rules in Blood's compiler and documentation.
+- The plugin includes neither Blood's compiler nor its standard library. It uses those that the user has installed.
+
+```
+MIT License
+
+Copyright (c) 2026 Anomaly
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## rattle-intellij-plugin
+
+https://github.com/ptmt/rattle-intellij-plugin, by Dima Loktev, https://github.com/ptmt
+
+`run/Run.kt` is adapted from it, under this license:
+
+```
+MIT License
+
+Copyright (c) 2026 Dima Loktev
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

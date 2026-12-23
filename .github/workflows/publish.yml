@@ -1,0 +1,43 @@
+name: Publish to JetBrains Marketplace
+
+# Run by hand. It uploads the ZIP of a GitHub release as it is, and builds nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version of the GitHub release to publish, such as 1.141
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish
+
+jobs:
+  publish:
+    name: Publish ${{ inputs.version }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Download the release
+        run: |
+          [[ "$VERSION" =~ ^1\.[0-9]+$ ]] || { echo "::error::Give a version such as 1.141"; exit 1; }
+          gh release download "v$VERSION" --pattern "ij-blood-$VERSION.zip"
+      - name: Upload it to JetBrains Marketplace
+        env:
+          MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
+        run: |
+          [[ -n "$MARKETPLACE_TOKEN" ]] || { echo "::error::Add the repository secret JETBRAINS_MARKETPLACE_TOKEN"; exit 1; }
+          curl --silent --show-error --fail-with-body \
+            --header "Authorization: Bearer $MARKETPLACE_TOKEN" \
+            --form-string xmlId=com.jonnyzzz.blood \
+            --form "file=@ij-blood-$VERSION.zip" \
+            https://plugins.jetbrains.com/api/updates/upload
+      - name: Mark the GitHub release as the latest
+        run: gh release edit "v$VERSION" --prerelease=false --latest

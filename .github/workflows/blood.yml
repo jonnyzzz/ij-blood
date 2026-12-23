@@ -1,0 +1,68 @@
+name: Blood sources
+
+# Reads all of Blood's own code with the plugin's lexer and parser, and resolves the names in a part of it. The build itself has only some examples of it.
+on:
+  push:
+    # The release workflow builds release-check
+    branches: ["**", "!release-check"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Blood's commit, tag or branch. The usual one if empty
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Blood's code of 2026-12-23
+  BLOOD_COMMIT: bcce56db6a7575cb2d1fe7768246cf394e073da0
+  # Maven Central may refuse runners for a while with "429 Too Many Requests", so this tries for two minutes, not for 3 seconds
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=8 -Dorg.gradle.internal.repository.initial.backoff=1000
+
+jobs:
+  sources:
+    name: Read Blood's sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anomalyco/blood
+          ref: ${{ inputs.ref || env.BLOOD_COMMIT }}
+          path: blood
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            *.blood
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # The unpacked IDEs: restoring their 6 GB takes longer than unpacking them again
+          gradle-home-cache-excludes: caches/*/transforms
+          # The cleanup removes descriptors that Gradle has read before, but needs again to check them
+          cache-cleanup: never
+      - run: ./gradlew test --tests '*Sources*' -PbloodSources=blood
+      - name: Show what was read
+        if: always()
+        run: |
+          {
+            echo "Blood at $(git -C blood rev-parse HEAD)"
+            echo '```'
+            sed 's/^ *<system-out><!\[CDATA\[//' build/test-results/test/*Sources*.xml | grep -E '^(Checked|PROBLEM) ' || echo 'The tests read nothing'
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: blood-test-reports
+          path: build/reports/tests

@@ -1,0 +1,58 @@
+package com.jonnyzzz.blood.features
+
+import com.intellij.lang.refactoring.RefactoringSupportProvider
+import com.intellij.openapi.module.Module
+import com.intellij.openapi.project.Project
+import com.intellij.psi.PsiElement
+import com.intellij.psi.search.searches.ReferencesSearch
+import com.intellij.psi.util.elementType
+import com.intellij.refactoring.safeDelete.NonCodeUsageSearchInfo
+import com.intellij.refactoring.safeDelete.SafeDeleteProcessor
+import com.intellij.refactoring.safeDelete.SafeDeleteProcessorDelegateBase
+import com.intellij.refactoring.safeDelete.usageInfo.SafeDeleteReferenceSimpleDeleteUsageInfo
+import com.intellij.usageView.UsageInfo
+import com.intellij.util.containers.MultiMap
+import com.jonnyzzz.blood.BloodElements
+import com.jonnyzzz.blood.psi.Kind
+import com.jonnyzzz.blood.psi.NamedElement
+import com.jonnyzzz.blood.psi.implementedTrait
+
+/** Not for a variable, whose value may matter, nor for a namespace, which has all that follows. */
+private fun isDeletable(element: PsiElement): Boolean = element is NamedElement && !element.kind.isLocal && element.kind != Kind.NAMESPACE
+
+class SourceRefactoringSupport : RefactoringSupportProvider() {
+    override fun isSafeDeleteAvailable(element: PsiElement): Boolean = isDeletable(element)
+}
+
+class SafeDelete : SafeDeleteProcessorDelegateBase() {
+    override fun handlesElement(element: PsiElement): Boolean = isDeletable(element)
+
+    override fun getElementsToSearch(element: PsiElement, module: Module?, allElementsToDelete: Collection<PsiElement>): Collection<PsiElement> = listOf(element)
+    override fun getAdditionalElementsToDelete(element: PsiElement, allElementsToDelete: Collection<PsiElement>, askUser: Boolean): Collection<PsiElement>? = null
+
+    override fun findUsages(element: PsiElement, allElementsToDelete: Array<out PsiElement>, result: MutableList<in UsageInfo>): NonCodeUsageSearchInfo {
+        fun isInside(place: PsiElement) = allElementsToDelete.any { SafeDeleteProcessor.isInside(place, it) }
+        ReferencesSearch.search(element).forEach { reference ->
+            if (!isInside(reference.element)) result.add(SafeDeleteReferenceSimpleDeleteUsageInfo(reference.element, element, false))
+        }
+        return NonCodeUsageSearchInfo(::isInside, element)
+    }
+
+    override fun findConflicts(element: PsiElement, allElementsToDelete: Array<out PsiElement>, usages: Array<out UsageInfo>, conflicts: MultiMap<PsiElement, String>) {
+        val owner = element.parent?.parent ?: return
+        val needed = when (owner.elementType) {
+            BloodElements.IMPL -> "The trait ${implementedTrait(owner) ?: return}"
+            BloodElements.LAYER -> "The service of ${(owner as NamedElement).name}"
+            else -> return
+        }
+        conflicts.putValue(element, "$needed may need ${(element as NamedElement).name}")
+    }
+
+    override fun preprocessUsages(project: Project, usages: Array<out UsageInfo>): Array<out UsageInfo> = usages
+    override fun prepareForDeletion(element: PsiElement) {}
+
+    override fun isToSearchInComments(element: PsiElement): Boolean = false
+    override fun setToSearchInComments(element: PsiElement, enabled: Boolean) {}
+    override fun isToSearchForTextOccurrences(element: PsiElement): Boolean = false
+    override fun setToSearchForTextOccurrences(element: PsiElement, enabled: Boolean) {}
+}

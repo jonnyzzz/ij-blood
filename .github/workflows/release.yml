@@ -1,0 +1,100 @@
+name: Release
+
+# Run by hand on main. The version is 1.<build counter>, one more than that of the last release, and the first one is 1.141.
+# A push to the branch `release-check` rehearses it: it makes a draft of the release, checks it, and deletes it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [release-check]
+
+permissions:
+  contents: read
+
+# Two at once would choose the same version
+concurrency:
+  group: release-of-the-plugin
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Choose the version
+    if: github.ref == 'refs/heads/main' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v1." --jq '.[].ref')
+          last=$(sed -nE 's#^refs/tags/v1\.([0-9]+)$#\1#p' <<< "$tags" | sort -n | tail -1)
+          version=1.$((${last:-140} + 1))
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+          gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/RELEASE_NOTES.md?ref=$GITHUB_SHA" > notes.md
+          [ "$(head -1 notes.md)" = "# $version" ] || { echo "::error::RELEASE_NOTES.md has to start with '# $version'"; exit 1; }
+
+  build:
+    name: Build
+    needs: version
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  release:
+    name: Create the GitHub release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ij-blood-${{ needs.version.outputs.version }}.zip
+          path: dist
+          skip-decompress: true
+      - name: Check the plugin's version and legal files
+        run: |
+          unzip -q "dist/ij-blood-$VERSION.zip" -d plugin
+          unzip -p "plugin/ij-blood/lib/ij-blood-$VERSION.jar" META-INF/plugin.xml | grep -F "<version>$VERSION</version>"
+          for file in EULA.md LICENSE.md NOTICE.md; do test -s "plugin/ij-blood/$file"; done
+      - name: Get the release notes
+        run: |
+          gh api -H "Accept: application/vnd.github.raw" "repos/$GH_REPO/contents/RELEASE_NOTES.md?ref=$GITHUB_SHA" | tail -n +2 > notes.md
+      # The repository's releases are immutable: once one is published, its files and its tag are final. So check a draft first
+      - name: Create a draft of the release
+        id: create
+        run: |
+          gh release create "v$VERSION" "dist/ij-blood-$VERSION.zip" plugin/ij-blood/{EULA,LICENSE,NOTICE}.md \
+            --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md --draft
+      - name: Check that the draft has all files
+        run: |
+          gh release download "v$VERSION" --dir released
+          cmp "dist/ij-blood-$VERSION.zip" "released/ij-blood-$VERSION.zip"
+          for file in EULA.md LICENSE.md NOTICE.md; do cmp "plugin/ij-blood/$file" "released/$file"; done
+      # It is a pre-release until it is published to JetBrains Marketplace
+      - name: Publish the release
+        if: github.event_name != 'push'
+        run: |
+          gh release edit "v$VERSION" --draft=false --prerelease
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq .immutable)" != true ]; then
+            echo "::warning::This release can still be changed. Turn on Settings | General | Releases | Enable release immutability."
+          fi
+      - name: Say why GitHub refused the release
+        if: failure()
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # GitHub refuses a release of a commit whose workflows aren't those of the default branch
+          workflows() { gh api "repos/$GITHUB_REPOSITORY/contents/.github?ref=$1" --jq '.[] | select(.name == "workflows").sha'; }
+          if [ "$(workflows "$GITHUB_SHA")" != "$(workflows "$DEFAULT_BRANCH")" ]; then
+            echo "::error::The workflows on $DEFAULT_BRANCH have changed since this run started, so GitHub may have refused the release. Start a new run: it will use version $VERSION too."
+          fi
+      - name: Delete the draft if it wasn't published
+        if: always() && steps.create.outcome == 'success'
+        run: |
+          if [ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft)" = true ]; then gh release delete "v$VERSION" --yes; fi

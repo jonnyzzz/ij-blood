@@ -1,0 +1,86 @@
+name: Build
+
+on:
+  push:
+    # The release workflow builds release-check
+    branches: ["**", "!release-check"]
+  pull_request:
+  workflow_dispatch:
+  # The release workflow runs the same checks on what it releases
+  workflow_call:
+    inputs:
+      version:
+        description: The plugin's version
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push replaces a running check, but nothing stops a release
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+env:
+  ORG_GRADLE_PROJECT_pluginVersion: ${{ inputs.version || '1.0-dev' }}
+  # Maven Central may refuse runners for a while with "429 Too Many Requests", so this tries for two minutes, not for 3 seconds
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=8 -Dorg.gradle.internal.repository.initial.backoff=1000
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      # Also checks that the Gradle wrapper is an official one
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # The unpacked IDEs: restoring their 6 GB takes longer than unpacking them again
+          gradle-home-cache-excludes: caches/*/transforms
+          # The cleanup removes descriptors that Gradle has read before, but needs again to check them
+          cache-cleanup: never
+      - run: ./gradlew check buildPlugin verifyPluginProjectConfiguration verifyPluginStructure
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # As it is, with its own name, so that an IDE can install what one downloads
+          archive: false
+          path: build/distributions/ij-blood-${{ env.ORG_GRADLE_PROJECT_pluginVersion }}.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: test-reports
+          path: build/reports/tests
+
+  verify:
+    name: Verify against ${{ matrix.ide }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        ide: [IntellijIdea-2026.2.3, IntellijIdea-2026.3.2, AndroidStudio-2026.2.3.6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # The unpacked IDEs: restoring their 6 GB takes longer than unpacking them again
+          gradle-home-cache-excludes: caches/*/transforms
+          # The cleanup removes descriptors that Gradle has read before, but needs again to check them
+          cache-cleanup: never
+      - run: ./gradlew verifyPlugin -PverifyIde=${{ matrix.ide }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: verification-${{ matrix.ide }}
+          path: build/reports/pluginVerifier

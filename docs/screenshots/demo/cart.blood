@@ -1,0 +1,64 @@
+namespace shop.cart
+
+/// What a customer buys, with its price in cents.
+@derive(Eq)
+pub struct Line {
+    name: str
+    price: u64
+    count: u64
+}
+
+/// A way to pay less.
+pub enum Discount {
+    None
+    Percent { value: u64 }
+    Coupon { code: str, cents: u64 }
+}
+
+/// The order has nothing in it.
+pub struct EmptyCart { customer: str }
+
+pub fn Line.total(line: Line) -> u64 {
+    line.price * line.count
+}
+
+/// The price of all [lines] in cents, after the [discount].
+///
+/// Fails with [[EmptyCart]] if there is nothing to pay.
+pub fn total(customer: str, lines: Vec<Line>, discount: Discount) -> u64 fails { EmptyCart } {
+    if lines.is_empty() {
+        fail EmptyCart { customer: customer.clone() }
+    }
+    let sum = 0
+    for line in lines {
+        sum += line.total()
+    }
+    match discount {
+        .None => sum
+        .Percent { value } => sum - sum * value / 100
+        .Coupon { cents, .. } => if cents > sum { 0 } else { sum - cents }
+    }
+}
+
+/// `1250` as `12.50`.
+pub fn euros(cents: u64) -> str {
+    let rest = cents % 100
+    let zero = if rest < 10 { "0" } else { "" }
+    "${cents / 100}.$zero$rest"
+}
+
+fn tea() -> Line { Line { name: "Tea", price: 450, count: 2 } }
+
+test "a discount in percent" {
+    let lines: Vec<Line> = [tea(), Line { name: "Cup", price: 1100, count: 1 }]
+    assert total("Ada", lines, .Percent(10))? == 1800
+}
+
+test "nothing to pay" {
+    let nobody = total("Ada", [], .None) catch { EmptyCart { customer } => customer.len() }
+    assert nobody == 3
+}
+
+test "euros have two digits" {
+    assert euros(1205) == "12.05"
+}

@@ -1,0 +1,47 @@
+package com.jonnyzzz.blood.tool
+
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.components.BaseState
+import com.intellij.openapi.components.RoamingType
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.components.SimplePersistentStateComponent
+import com.intellij.openapi.components.State
+import com.intellij.openapi.components.Storage
+import com.intellij.openapi.options.BoundConfigurable
+import com.intellij.openapi.ui.DialogPanel
+import com.intellij.ui.dsl.builder.AlignX
+import com.intellij.ui.dsl.builder.bindSelected
+import com.intellij.ui.dsl.builder.bindText
+import com.intellij.ui.dsl.builder.panel
+
+@Service
+@State(name = "Blood", storages = [Storage("blood.xml", roamingType = RoamingType.LOCAL)])
+class BloodSettings : SimplePersistentStateComponent<BloodSettings.Options>(Options()) {
+    class Options : BaseState() {
+        var command by string("")
+        var isCheckedOnSave by property(true)
+        var showsLibrary by property(true)
+    }
+
+    companion object {
+        val instance: BloodSettings get() = ApplicationManager.getApplication().getService(BloodSettings::class.java)
+    }
+}
+
+class BloodConfigurable : BoundConfigurable("Blood") {
+    override fun createPanel(): DialogPanel = panel {
+        val options = BloodSettings.instance.state
+        row("Command:") {
+            textField().align(AlignX.FILL).bindText({ options.command.orEmpty() }, { options.command = it.trim() })
+                .comment("The path of <code>blood</code>. If it is empty, the plugin looks in your <code>PATH</code> and in <code>~/.blood/bin</code>.")
+        }
+        row {
+            checkBox("Show the compiler's errors in saved files").bindSelected(options::isCheckedOnSave)
+                .comment("Runs <code>blood check</code> for the files that are open, in trusted projects.")
+        }
+        row {
+            checkBox("Show the standard library of the installed Blood").bindSelected(options::showsLibrary)
+                .comment("For navigation, completion and documentation. It applies when a project is opened.")
+        }
+    }
+}
