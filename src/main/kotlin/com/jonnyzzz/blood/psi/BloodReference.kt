@@ -194,7 +194,7 @@ object BloodScope {
     }
 
     /** Whether arguments follow, maybe behind type arguments: `a<b, c>(..)`, and not `a < b`. */
-    private fun isCalled(element: PsiElement): Boolean {
+    internal fun isCalled(element: PsiElement): Boolean {
         var part = next(element)
         if (part.elementType === BloodTokens.LT) {
             var angles = 0
@@ -212,12 +212,26 @@ object BloodScope {
         return part.elementType === BloodElements.BLOCK && part?.firstChild.elementType === BloodTokens.LPAREN
     }
 
+    /** Whether [element] is behind a value whose type isn't known, so that only its name tells what it means. */
+    internal fun isGuess(element: ReferenceElement): Boolean {
+        val dot = back(element).takeIf { it.elementType === BloodTokens.DOT } ?: return false
+        if (BloodScope.isLeading(dot)) return false
+        val before = back(dot)
+        return !(before is ReferenceElement && targets(before).any { it.kind == Kind.NAMESPACE || it.kind.isType || it.kind == Kind.TYPE_PARAMETER }) && Types.of(before) == null
+    }
+
+    /** The types and traits that have a field, or a function if it [isCall], with that [name]. */
+    internal fun owners(name: String, isCall: Boolean, from: PsiElement): Set<String> =
+        DeclarationIndex.named(name, scope(from)) { it.kind == (if (isCall) Kind.FUNCTION else Kind.FIELD) && it.container.substringAfterLast('.').firstOrNull()?.isUpperCase() == true }
+            .mapTo(HashSet()) { it.declaration.container }
+
     /** Fields and functions of types with that name, if only a few may be meant. */
     private fun guess(name: String, from: PsiElement): List<PsiElement> =
         elements(DeclarationIndex.named(name, scope(from)) { it.kind == Kind.FIELD || it.kind == Kind.FUNCTION && it.container.substringAfterLast('.').firstOrNull()?.isUpperCase() == true }, from)
 
+    /** Functions of traits that a type may implement. Without arguments behind it, the name is a field that isn't known. */
     private fun ofTraits(name: String, from: PsiElement): List<NamedElement> =
-        elements(DeclarationIndex.named(name, scope(from)) { it.kind == Kind.FUNCTION && !it.isInImpl && it.container.substringAfterLast('.').firstOrNull()?.isUpperCase() == true }, from)
+        if (next(from).elementType.let { it !== BloodElements.BLOCK && it !== BloodTokens.LT }) emptyList() else elements(DeclarationIndex.named(name, scope(from)) { it.kind == Kind.FUNCTION && !it.isInImpl && it.container.substringAfterLast('.').firstOrNull()?.isUpperCase() == true }, from)
             .filter { it.parent?.parent.elementType === BloodElements.TRAIT }
 
     private fun scope(from: PsiElement) = GlobalSearchScope.allScope(from.project)

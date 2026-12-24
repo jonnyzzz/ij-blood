@@ -16,12 +16,10 @@
 
     <change-notes><![CDATA[
     <ul>
-        <li>Rename warns if the code would then mean another variable, or if package.blood starts with the function</li>
-        <li>Safe Delete keeps the function that package.blood starts with</li>
-        <li>Labels in calls lead to the fields of the last argument, as Blood reads them</li>
-        <li>Rename tells a field from a function of the same name, and warns if a trait or a service needs the same change</li>
-        <li>Huge and badly broken files stay fast, and no longer break completion</li>
-        <li>Code runs only in trusted projects</li>
+        <li>Rename changes a function of a trait or a service together with all that implement it</li>
+        <li>Rename warns if the new name is taken, or would mean something else</li>
+        <li>Find Usages of a trait's function includes the usages of what implements it</li>
+        <li>Completion and navigation know the type of a.clone()</li>
     </ul>
     <p><a href="https://github.com/jonnyzzz/ij-blood/blob/main/RELEASE_NOTES.md">All release notes</a></p>
     ]]></change-notes>
@@ -55,6 +53,7 @@
         <lang.findUsagesProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceUsagesProvider"/>
         <lang.namesValidator language="Blood" implementationClass="com.jonnyzzz.blood.features.BloodNamesValidator"/>
         <targetElementEvaluator language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceTargets"/>
+        <findUsagesHandlerFactory implementation="com.jonnyzzz.blood.features.FindImplementedUsages"/>
         <vetoRenameCondition implementation="com.jonnyzzz.blood.features.RenameVeto"/>
         <renamePsiElementProcessor implementation="com.jonnyzzz.blood.features.RenameVariable" order="first"/>
         <renamePsiElementProcessor implementation="com.jonnyzzz.blood.features.RenameDeclaration" order="first"/>
