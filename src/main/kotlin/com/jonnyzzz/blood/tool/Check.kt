@@ -40,15 +40,23 @@ import kotlinx.coroutines.withContext
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 
+/** Where the compiler's [line] and [column] are, or the end of the line if that is shorter. Both start with 1, and a column is a character, also if that takes two in the [document]. */
+fun offsetAt(document: Document, line: Int, column: Int): Int? {
+    if (line < 1 || line > document.lineCount) return null
+    val start = document.getLineStartOffset(line - 1)
+    val text = document.immutableCharSequence.subSequence(start, document.getLineEndOffset(line - 1))
+    return start + if (column - 1 <= Character.codePointCount(text, 0, text.length)) Character.offsetByCodePoints(text, 0, maxOf(column - 1, 0)) else text.length
+}
+
 /** An error of the compiler. [line] and [column] start with 1, and a column is a character, also if that takes two in the editor's text. */
 data class Diagnostic(val message: String, val path: String, val line: Int, val column: Int) {
     /** The word or the string there. */
     fun range(document: Document): TextRange? {
-        if (line < 1 || line > document.lineCount) return null
+        val offset = offsetAt(document, line, column) ?: return null
         val start = document.getLineStartOffset(line - 1)
         val end = document.getLineEndOffset(line - 1)
         val text = document.immutableCharSequence.subSequence(start, end).toString()
-        val at = if (column - 1 <= text.codePointCount(0, text.length)) text.offsetByCodePoints(0, maxOf(column - 1, 0)) else text.length
+        val at = offset - start
         if (at == text.length) return TextRange(if (start < end) end - 1 else start, end)
         val lexer = BloodLexer()
         lexer.start(text, at, text.length, 0)

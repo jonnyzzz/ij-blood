@@ -107,6 +107,19 @@ class ToolTest : BasePlatformTestCase() {
         for (none in listOf("nothing\n", "a.blood\n", "sub/a.blood:x\n", "sub/a.blood:99999999999\n", ".blood:1\n")) assertNull(none, links.applyFilter(none, none.length))
     }
 
+    /** To the compiler, an emoji is one column. */
+    fun testLinkBehindEmoji() {
+        val folder = FileUtil.createTempDirectory("links", null).toPath()
+        val text = "// \uD83D\uDE00\nfn f() { \"\uD83D\uDE00\"; missing() }\n"
+        val file = Files.writeString(folder.resolve("a.blood"), text)
+        assertNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(file))
+        fun offset(place: String) = (SourceLinks(project, folder.toString()).applyFilter(place, place.length)!!.resultItems.single().hyperlinkInfo as OpenFileHyperlinkInfo).descriptor!!.offset
+        assertEquals(text.indexOf("missing"), offset("a.blood:2:15"))
+        // No column, and one behind the end of the line
+        assertEquals(text.indexOf("fn"), offset("a.blood:2"))
+        assertEquals(text.indexOf('\n'), offset("a.blood:1:99"))
+    }
+
     // The compiler's errors
 
     fun testDiagnostics() {

@@ -26,10 +26,12 @@ import com.intellij.execution.process.ProcessTerminatedListener
 import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.icons.AllIcons
 import com.intellij.ide.trustedProjects.TrustedProjects
+import com.intellij.openapi.editor.Document
 import com.intellij.openapi.options.SettingsEditor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Ref
 import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import com.intellij.ui.components.JBTextField
 import com.intellij.util.execution.ParametersListUtil
@@ -37,6 +39,7 @@ import com.intellij.util.ui.FormBuilder
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodIcons
 import com.jonnyzzz.blood.tool.Toolchain
+import com.jonnyzzz.blood.tool.offsetAt
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import javax.swing.JComponent
@@ -135,6 +138,11 @@ class SourceRunMarkers : RunLineMarkerContributor() {
     }
 }
 
+/** Finds the compiler's column only when the link is followed, since that needs the text of the file. */
+private class SourceLink(project: Project, source: VirtualFile, row: Int, column: Int) : OpenFileHyperlinkInfo(project, source, row, column) {
+    override fun calculateOffset(document: Document, documentLine: Int, documentColumn: Int): Int? = offsetAt(document, documentLine + 1, documentColumn + 1)
+}
+
 /** Links such places as `src/main.blood:12:5` in the output to the code. */
 class SourceLinks(private val project: Project, private val folder: String) : Filter {
     override fun applyFilter(line: String, entireLength: Int): Filter.Result? {
@@ -147,7 +155,7 @@ class SourceLinks(private val project: Project, private val folder: String) : Fi
                 return@mapNotNull null
             }
             val source = LocalFileSystem.getInstance().findFileByNioFile(file) ?: return@mapNotNull null
-            Filter.ResultItem(start + range.first, start + range.last + 1, OpenFileHyperlinkInfo(project, source, row - 1, column - 1))
+            Filter.ResultItem(start + range.first, start + range.last + 1, SourceLink(project, source, row - 1, column - 1))
         }.toList()
         return if (links.isEmpty()) null else Filter.Result(links)
     }
