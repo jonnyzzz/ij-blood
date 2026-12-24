@@ -2,17 +2,20 @@ package com.jonnyzzz.blood
 
 import com.intellij.codeInsight.documentation.DocumentationManager
 import com.intellij.codeInsight.navigation.actions.GotoDeclarationAction
+import com.intellij.ide.fileTemplates.FileTemplateManager
 import com.intellij.ide.structureView.TreeBasedStructureViewBuilder
 import com.intellij.ide.util.gotoByName.GotoClassModel2
 import com.intellij.ide.util.gotoByName.GotoSymbolModel2
 import com.intellij.ide.util.treeView.smartTree.TreeElement
 import com.intellij.lang.LanguageStructureViewBuilder
 import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.impl.DebugUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.jonnyzzz.blood.features.NewBloodFile
 import com.jonnyzzz.blood.features.SourceDocumentation
 import com.jonnyzzz.blood.psi.NamedElement
 import java.io.File
@@ -44,10 +47,49 @@ class EditorTest : BasePlatformTestCase() {
         checkTyping("fn f() { | }", "\$", "fn f() { \$| }")
     }
 
+    /** As Blood has them besides `"`: bytes, a C string, a raw string and a character. */
+    fun testOtherQuotes() {
+        for (prefix in "bcr") {
+            checkTyping("fn f() { $prefix| }", "\"", "fn f() { $prefix\"|\" }")
+            checkTyping("fn f() { $prefix| }", "\"a\"", "fn f() { $prefix\"a\"| }")
+            checkTyping("fn f() { $prefix\"|\" }", "\b", "fn f() { $prefix| }")
+            checkTyping("fn f() { g($prefix|) }\nfn g() { \"x\" }", "\"", "fn f() { g($prefix\"|\") }\nfn g() { \"x\" }")
+            checkTyping("fn f() { $prefix|a }", "\"", "fn f() { $prefix\"|a }")
+        }
+        checkTyping("fn f() { | }", "'", "fn f() { '|' }")
+        checkTyping("fn f() { | }", "'a'", "fn f() { 'a'| }")
+        checkTyping("fn f() { '|' }", "\b", "fn f() { | }")
+        checkTyping("fn f() { \"don|\" }", "'", "fn f() { \"don'|\" }")
+        checkTyping("// don|", "'", "// don'|")
+        checkTyping("fn f() { \"\"\"b|\"\"\" }", "a\"", "fn f() { \"\"\"ba\"|\"\"\" }")
+    }
+
     fun testIndents() {
         checkTyping("fn f() {\n    a|\n}", "\n", "fn f() {\n    a\n    |\n}")
         checkTyping("fn f() {\n    a.each { x =>|\n    }\n}", "\n", "fn f() {\n    a.each { x =>\n        |\n    }\n}")
+        checkTyping("fn f() {\n    g(a,|\n    )\n}", "\n", "fn f() {\n    g(a,\n        |\n    )\n}")
+        checkTyping("fn f() {\n    g(a,\n        b)|\n}", "\n", "fn f() {\n    g(a,\n        b)\n    |\n}")
+        checkTyping("fn f(\n    a: u8,\n    b: u8) {|\n}", "\n", "fn f(\n    a: u8,\n    b: u8) {\n    |\n}")
+        checkTyping("fn f() {\n    g(h({|\n}", "\n", "fn f() {\n    g(h({\n        |\n    }\n}")
+        checkTyping("fn f() {\n    a)}]|", "\n", "fn f() {\n    a)}]\n    |")
         checkTyping("fn f() {\n    \"http://a\" // {|\n}", "\n", "fn f() {\n    \"http://a\" // {\n    |\n}")
+    }
+
+    fun testNewFile() {
+        val names = mapOf(
+            "name/a.blood" to "/// A\nnamespace other.name;\n", "name/package.blood" to "Package { name: \"no\" }", "named/package.blood" to "/// P\nPackage {\n    name: \"ui.my-app\"\n}\n",
+            "named/in/x.txt" to "", "2 none/x.txt" to "", "broken/a.blood" to "namespace\n",
+        )
+        for ((path, text) in names) myFixture.addFileToProject(path, text)
+        fun namespace(folder: String) = NewBloodFile.namespace(myFixture.findFileInTempDir(folder))
+        assertEquals(listOf("other.name", "ui.my_app", "ui.my_app", "_2_none", "broken"), listOf("name", "named", "named/in", "2 none", "broken").map(::namespace))
+
+        val folder = psiManager.findDirectory(myFixture.findFileInTempDir("named/in"))!!
+        val template = FileTemplateManager.getInstance(project).getInternalTemplate(NewBloodFile.TEMPLATE)
+        val file = NewBloodFile.create("cart", template, folder, false)!!
+        assertEquals("cart.blood", file.name)
+        assertEquals("namespace ui.my_app", file.text.trim())
+        assertNotNull(ActionManager.getInstance().getAction("com.jonnyzzz.blood.NewFile"))
     }
 
     fun testComment() {
