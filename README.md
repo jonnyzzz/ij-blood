@@ -15,10 +15,13 @@ or endorsed by [Anomaly](https://github.com/anomalyco/blood) or JetBrains.
 
 ## Install
 
-1. Download `ij-blood-<version>.zip` from a [release on GitHub](https://github.com/jonnyzzz/ij-blood/releases). [RELEASE_NOTES.md](RELEASE_NOTES.md) says what is new.
-2. In the IDE, choose it in **Settings | Plugins | ⚙ | Install Plugin from Disk...**. The plugin needs an IDE of version 2026.2 or later.
-3. [Install Blood](https://github.com/anomalyco/blood#readme) for the compiler's errors, the standard library, and to run code. The plugin takes
+1. Install [**Blood Language** from JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37676-blood-language): in the IDE, open
+   **Settings | Plugins | Marketplace**, and search for `Blood Language`. The plugin needs an IDE of version 2026.2 or later.
+2. [Install Blood](https://github.com/anomalyco/blood#readme) for the compiler's errors, the standard library, and to run code. The plugin takes
    `blood` from your `PATH`, or else from `~/.blood/bin`. You can choose another one in **Settings | Languages & Frameworks | Blood**.
+
+Or download `ij-blood-<version>.zip` from a [release on GitHub](https://github.com/jonnyzzz/ij-blood/releases), and choose it in
+**Settings | Plugins | ⚙ | Install Plugin from Disk...**. [RELEASE_NOTES.md](RELEASE_NOTES.md) says what is new.
 
 ## Features
 
