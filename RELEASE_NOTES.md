@@ -8,4 +8,4 @@ Typing gets smoother, with thanks to [Mike Hartington](https://github.com/mharti
 - **On Windows**, the plugin finds the `blood` that Blood's installer put into `%LOCALAPPDATA%\Programs\Blood`.
 
 ## Fixed
-- **A new line** is indented behind any open bracket, such as `total(a,`, and goes back to where the statement began once its brackets are closed.
+- **A new line** goes back to where the statement began once its brackets are closed, and is indented if the line above left one open and the closing one isn't next.
