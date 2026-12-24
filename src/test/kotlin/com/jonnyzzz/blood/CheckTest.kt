@@ -95,19 +95,39 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         assertEmpty(shown())
     }
 
+    private fun whileChecking(action: (Checks) -> Unit) {
+        stub("echo check >> runs; while [ ! -e go ]; do sleep 0.05; done; $compiler")
+        open()
+        fun path(name: String) = Path.of(myFixture.tempDirPath, name)
+        val checks = project.service<Checks>()
+        try {
+            PlatformTestUtil.waitWithEventsDispatching("It didn't run", { Files.exists(path("runs")) }, 20)
+            action(checks)
+        } finally {
+            Files.writeString(path("go"), "")
+        }
+        PlatformTestUtil.waitWithEventsDispatching("It didn't end", { !checks.isBusy }, 20)
+        assertEquals(listOf("check"), Files.readAllLines(path("runs")))
+    }
+
     /** A check that ends after its file was closed has nowhere to show what it found. */
     fun testClosedFile() {
         if (SystemInfo.isWindows) return
-        stub("touch ran; while [ ! -e go ]; do sleep 0.05; done; $compiler")
-        open()
-        val file = myFixture.file.virtualFile
-        fun path(name: String) = Path.of(myFixture.tempDirPath, name)
-        PlatformTestUtil.waitWithEventsDispatching("It didn't run", { Files.exists(path("ran")) }, 20)
-        val checks = project.service<Checks>()
-        FileEditorManager.getInstance(project).closeFile(file)
-        Files.writeString(path("go"), "")
-        PlatformTestUtil.waitWithEventsDispatching("It didn't end", { !checks.isBusy }, 20)
-        assertEmpty(checks.problems(file))
+        whileChecking { FileEditorManager.getInstance(project).closeFile(myFixture.file.virtualFile) }
+        assertEmpty(project.service<Checks>().problems(myFixture.file.virtualFile))
+    }
+
+    fun testTurnedOffWhileWaiting() {
+        if (SystemInfo.isWindows) return
+        try {
+            whileChecking { checks ->
+                assertNotNull(checks.request(myFixture.file.virtualFile))
+                BloodSettings.instance.state.isCheckedOnSave = false
+                checks.settingsChanged()
+            }
+        } finally {
+            BloodSettings.instance.state.isCheckedOnSave = true
+        }
     }
 
     fun testTurnedOff() {
