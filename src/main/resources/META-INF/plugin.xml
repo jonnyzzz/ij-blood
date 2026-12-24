@@ -16,10 +16,11 @@
 
     <change-notes><![CDATA[
     <ul>
-        <li>Rename changes a function of a trait or a service together with all that implement it</li>
-        <li>Rename warns if the new name is taken, or would mean something else</li>
-        <li>Find Usages of a trait's function includes the usages of what implements it</li>
-        <li>Completion and navigation know the type of a.clone()</li>
+        <li>New | Blood File makes a file with the namespace of its package</li>
+        <li>Quotes of bytes, C strings, raw strings and characters close themselves</li>
+        <li>New lines are indented by the brackets that are open or closed above</li>
+        <li>On Windows, the plugin finds the blood command where Blood's installer puts it</li>
+        <li>Thanks to Mike Hartington, from whose plugin idea-blood most of this is adapted</li>
     </ul>
     <p><a href="https://github.com/jonnyzzz/ij-blood/blob/main/RELEASE_NOTES.md">All release notes</a></p>
     ]]></change-notes>
@@ -63,6 +64,7 @@
         <lang.documentationProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceDocumentation"/>
         <completion.contributor language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceCompletion"/>
 
+        <internalFileTemplate name="Blood File"/>
         <configurationType implementation="com.jonnyzzz.blood.run.SourceRunConfigurationType"/>
         <runConfigurationProducer implementation="com.jonnyzzz.blood.run.SourceRunProducer"/>
         <runLineMarkerContributor language="Blood" implementationClass="com.jonnyzzz.blood.run.SourceRunMarkers"/>
@@ -72,6 +74,12 @@
         <postStartupActivity implementation="com.jonnyzzz.blood.tool.AddLibrary"/>
         <applicationConfigurable parentId="language" id="com.jonnyzzz.blood" displayName="Blood" instance="com.jonnyzzz.blood.tool.BloodConfigurable"/>
     </extensions>
+
+    <actions>
+        <action id="com.jonnyzzz.blood.NewFile" class="com.jonnyzzz.blood.features.NewBloodFile">
+            <add-to-group group-id="NewGroup" anchor="after" relative-to-action="NewFile"/>
+        </action>
+    </actions>
 
     <applicationListeners>
         <listener class="com.jonnyzzz.blood.tool.CheckOnSave" topic="com.intellij.openapi.fileEditor.FileDocumentManagerListener"/>

@@ -30,8 +30,13 @@ object Toolchain {
         } catch (_: InvalidPathException) {
             // Something else is in the `PATH`
         }
-        return Path.of(System.getProperty("user.home"), ".blood", "bin", name).takeIf(Files::isExecutable)
+        return installed(name, Path.of(System.getProperty("user.home")), System.getenv("LOCALAPPDATA").takeIf { SystemInfo.isWindows })
     }
+
+    /** Blood has an installer for Windows with a folder of its own. */
+    fun installed(name: String, home: Path, localData: String?): Path? =
+        listOfNotNull(home.resolve(".blood"), localData?.takeIf { it.isNotBlank() }?.let { Path.of(it, "Programs", "Blood") })
+            .map { it.resolve("bin").resolve(name) }.firstOrNull(Files::isExecutable)
 
     /** The folder of the package with [file], where `blood` keeps its data. */
     fun root(file: VirtualFile): VirtualFile? =

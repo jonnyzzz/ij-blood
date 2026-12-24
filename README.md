@@ -18,7 +18,7 @@ or endorsed by [Anomaly](https://github.com/anomalyco/blood) or JetBrains.
 1. Install [**Blood Language** from JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37676-blood-language): in the IDE, open
    **Settings | Plugins | Marketplace**, and search for `Blood Language`. The plugin needs an IDE of version 2026.2 or later.
 2. [Install Blood](https://github.com/anomalyco/blood#readme) for the compiler's errors, the standard library, and to run code. The plugin takes
-   `blood` from your `PATH`, or else from `~/.blood/bin`. You can choose another one in **Settings | Languages & Frameworks | Blood**.
+   `blood` from your `PATH`, or else from where its installer puts it. You can choose another one in **Settings | Languages & Frameworks | Blood**.
 
 Or download `ij-blood-<version>.zip` from a [release on GitHub](https://github.com/jonnyzzz/ij-blood/releases), and choose it in
 **Settings | Plugins | ⚙ | Install Plugin from Disk...**. [RELEASE_NOTES.md](RELEASE_NOTES.md) says what is new.
@@ -36,7 +36,8 @@ Or download `ij-blood-<version>.zip` from a [release on GitHub](https://github.c
 - Safe Delete, which shows a declaration's usages first if there are any
 - Quick documentation, with the signature, the contract and the `///` comments
 - Go to Class and Go to Symbol, the structure view and breadcrumbs
-- Indents for new lines, errors for unpaired brackets, bracket matching, folding and line comments
+- **New | Blood File**, which starts with the namespace
+- Indents for new lines, closing quotes, errors for unpaired brackets, bracket matching, folding and line comments
 
 ### Limits
 
@@ -155,6 +156,8 @@ Agreement in it.
 - [Dima Loktev (@ptmt)](https://github.com/ptmt), from whose
   [rattle-intellij-plugin](https://github.com/ptmt/rattle-intellij-plugin) the code that runs commands from the gutter is adapted.
   [NOTICE.md](NOTICE.md) has its license.
+- [Mike Hartington (@mhartington)](https://github.com/mhartington), from whose [idea-blood](https://github.com/mhartington/idea-blood),
+  another plugin for Blood, **New | Blood File**, a part of the closing quotes and the indents are adapted. Its license is there too.
 
 ## License
 

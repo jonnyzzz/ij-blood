@@ -38,6 +38,8 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
   Verifier reports one experimental one, `AdditionalLibraryRootsListener`, which has no replacement.
 - **The plugin's name and ID are both in `build.gradle.kts` and in `plugin.xml`.** The ID can't change after the first upload to Marketplace.
   The name must not have "IntelliJ", "IDEA", "JetBrains" or "Plugin" in it (`PluginNameTest`).
+- **`blood lsp` can't be on for everyone.** It reports errors of unsaved text, and leaves no `.blood` folder. But for Blood's own `pkg/http`, Blood 0.0.20
+  took 10 GB of memory and gave no answer within 18 seconds of an edit.
 - **Code from others is named in `NOTICE.md`**, with its license, and at the top of the file that has it.
 
 ## Tests

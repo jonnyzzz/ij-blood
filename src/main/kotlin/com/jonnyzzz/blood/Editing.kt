@@ -1,3 +1,5 @@
+// QuoteHandler and SourceIndents are in part adapted from https://github.com/mhartington/idea-blood
+// Copyright (c) 2026 Mike Hartington, under the MIT License: see NOTICE.md
 package com.jonnyzzz.blood
 
 import com.intellij.application.options.IndentOptionsEditor
@@ -22,10 +24,12 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.SyntaxTraverser
+import com.intellij.psi.TokenType
 import com.intellij.psi.codeStyle.CommonCodeStyleSettings
 import com.intellij.psi.codeStyle.LanguageCodeStyleSettingsProvider
 import com.intellij.psi.codeStyle.lineIndent.LineIndentProvider
 import com.intellij.psi.tree.IElementType
+import com.intellij.psi.tree.TokenSet
 import com.intellij.psi.util.elementType
 
 class BloodCommenter : Commenter {
@@ -70,17 +74,34 @@ class EnterInBrackets : EnterBetweenBracesDelegate() {
     override fun isBracePair(left: Char, right: Char): Boolean = super.isBracePair(left, right) || left == '[' && right == ']'
 }
 
-/** A string is several tokens, so its quotes say themselves which end they are. */
-class QuoteHandler : SimpleTokenSetQuoteHandler(BloodTokens.STRING, BloodTokens.STRING_START, BloodTokens.STRING_END, BloodTokens.ESCAPE) {
-    override fun isOpeningQuote(iterator: HighlighterIterator, offset: Int): Boolean =
-        iterator.tokenType === BloodTokens.STRING_START && offset == iterator.start || iterator.tokenType === BloodTokens.STRING && isQuoteAt(iterator, offset, iterator.start)
+/** Closes `"`, `b"`, `c"`, `r"` and `'`. A string with holes is several tokens, so its quotes say themselves which end they are. */
+class QuoteHandler : SimpleTokenSetQuoteHandler(BloodTokens.STRING, BloodTokens.STRING_START, BloodTokens.STRING_END, BloodTokens.ESCAPE, BloodTokens.CHAR) {
+    override fun isOpeningQuote(iterator: HighlighterIterator, offset: Int): Boolean = when (iterator.tokenType) {
+        BloodTokens.STRING_START -> offset == iterator.start
+        BloodTokens.STRING -> isPrefixed(iterator) && offset == iterator.start + 1
+        BloodTokens.CHAR, TokenType.BAD_CHARACTER -> offset == iterator.start && charAt(iterator, offset) == '\''
+        else -> false
+    }
 
-    override fun isClosingQuote(iterator: HighlighterIterator, offset: Int): Boolean =
-        iterator.tokenType === BloodTokens.STRING_END && offset == iterator.end - 1 || iterator.tokenType === BloodTokens.STRING && offset > iterator.start + 1 && isQuoteAt(iterator, offset, iterator.end - 1)
+    override fun isClosingQuote(iterator: HighlighterIterator, offset: Int): Boolean = when (iterator.tokenType) {
+        BloodTokens.STRING_END -> offset == iterator.end - 1
+        BloodTokens.STRING -> isPrefixed(iterator) && offset > iterator.start + 1 && offset == iterator.end - 1 && charAt(iterator, offset) == '"'
+        BloodTokens.CHAR -> offset == iterator.end - 1
+        else -> false
+    }
 
-    private fun isQuoteAt(iterator: HighlighterIterator, offset: Int, expected: Int) = offset == expected && iterator.document.charsSequence.getOrNull(offset) == '"'
+    /** Text in a string is such a token too, but follows a quote, an escape or a hole. */
+    private fun isPrefixed(iterator: HighlighterIterator): Boolean =
+        charAt(iterator, iterator.start).let { it == 'b' || it == 'c' || it == 'r' } && charAt(iterator, iterator.start + 1) == '"' && charAt(iterator, iterator.start - 1) != '"'
+
+    private fun charAt(iterator: HighlighterIterator, offset: Int) = iterator.document.charsSequence.getOrNull(offset)
 
     override fun hasNonClosedLiteral(editor: Editor, iterator: HighlighterIterator, offset: Int): Boolean {
+        if (iterator.tokenType !== BloodTokens.STRING_START) {
+            // An open one takes the text up to the next quote, and looks closed. So this goes by what follows
+            val next = editor.document.charsSequence.getOrNull(offset + 1) ?: return true
+            return next.isWhitespace() || next in ")]},;:."
+        }
         val lineEnd = editor.document.getLineEndOffset(editor.document.getLineNumber(offset))
         var steps = 0
         try {
@@ -151,39 +172,43 @@ class BracketFoldingBuilder : FoldingBuilderEx(), DumbAware {
     }
 }
 
-/** The indent of a new line, from the line above. It reads only text, since code is mostly broken while it is typed. */
+/** The indent of a new line, from the brackets of the line above. It reads only tokens, since code is mostly broken while it is typed. */
 class SourceIndents : LineIndentProvider {
     override fun isSuitableFor(language: Language?): Boolean = language === BloodLanguage
 
     override fun getLineIndent(project: Project, editor: Editor, language: Language?, offset: Int): String? {
-        val text = editor.document.immutableCharSequence
+        val document = editor.document
+        val text = document.immutableCharSequence
         var end = minOf(offset, text.length)
         while (end > 0 && text[end - 1].isWhitespace()) end--
         if (end == 0) return ""
 
-        val start = text.lastIndexOf('\n', end - 1) + 1
-        val line = text.subSequence(start, end)
-        val indent = line.takeWhile { it == ' ' || it == '\t' }.toString()
+        fun lineStart(position: Int) = document.getLineStartOffset(document.getLineNumber(position))
+        fun indent(start: Int) = text.subSequence(start, text.length).takeWhile { it == ' ' || it == '\t' }.toString()
+
         val next = text.subSequence(minOf(offset, text.length), text.length).firstOrNull { it != ' ' && it != '\t' }
-        val code = withoutComment(line)
-        val opens = code.lastOrNull().let { it != null && it in "{([" } || code.endsWith("=>") && isClosure(code)
-        return if (opens && (next == null || next !in "})]")) indent + INDENT else indent
-    }
-
-    /** `list.each { x =>`, whose code starts on the next line. */
-    private fun isClosure(code: String): Boolean {
-        val open = code.lastIndexOf('{')
-        return open >= 0 && code.indexOf('}', open) < 0
-    }
-
-    private fun withoutComment(line: CharSequence): String {
-        val lexer = BloodLexer()
-        lexer.start(line)
-        while (lexer.tokenType != null && lexer.tokenType !in BloodTokens.COMMENTS) lexer.advance()
-        return line.subSequence(0, lexer.tokenStart).trim().toString()
+        // The line to go by. If it closes a bracket, then that is the one that opened it
+        var line = lineStart(end - 1)
+        var depth = 0
+        var isOpen = false
+        val token = editor.highlighter.createIterator(end - 1)
+        var steps = 0
+        while (!token.atEnd() && (depth > 0 || token.end > line) && steps++ < MAX_STEPS) {
+            when (token.tokenType) {
+                in CLOSING -> depth++
+                // As the `{` of `b: u8) {`, whose line isn't the one that `fn` starts
+                in OPENING -> if (depth == 0) isOpen = true else if (--depth == 0 && token.start < line) line = lineStart(token.start)
+            }
+            token.retreat()
+        }
+        val indent = indent(if (depth == 0) line else lineStart(end - 1))
+        return if (isOpen && (next == null || next !in "})]")) indent + INDENT else indent
     }
 
     private companion object {
         const val INDENT = "    "
+        const val MAX_STEPS = 100_000
+        val OPENING = TokenSet.create(BloodTokens.LBRACE, BloodTokens.LPAREN, BloodTokens.LBRACKET, BloodTokens.HOLE_OPEN)
+        val CLOSING = TokenSet.create(BloodTokens.RBRACE, BloodTokens.RPAREN, BloodTokens.RBRACKET, BloodTokens.HOLE_CLOSE)
     }
 }

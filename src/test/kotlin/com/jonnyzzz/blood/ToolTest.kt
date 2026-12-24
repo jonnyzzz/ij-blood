@@ -16,6 +16,7 @@ import com.jonnyzzz.blood.run.SourceRunConfiguration
 import com.jonnyzzz.blood.run.SourceRunMarkers
 import com.jonnyzzz.blood.tool.Diagnostic
 import com.jonnyzzz.blood.tool.LibrarySources
+import com.jonnyzzz.blood.tool.Toolchain
 import java.nio.file.Files
 
 /** What the plugin does with the `blood` command. `|` is where the user clicks. */
@@ -28,6 +29,17 @@ class ToolTest : BasePlatformTestCase() {
 
     private fun command(element: PsiElement): String? =
         (ConfigurationContext(element).configuration?.configuration as? SourceRunConfiguration)?.let { it.command + " in " + it.folder.removePrefix("/src").ifEmpty { "/" } }
+
+    fun testInstalled() {
+        val home = Files.createTempDirectory("home")
+        fun put(path: String) = home.resolve(path).also { Files.createDirectories(it.parent); Files.createFile(it); it.toFile().setExecutable(true) }
+        val local = home.resolve("local").toString()
+        assertNull(Toolchain.installed("blood", home, local))
+        val windows = put("local/Programs/Blood/bin/blood")
+        assertEquals(windows, Toolchain.installed("blood", home, local))
+        assertNull(Toolchain.installed("blood", home, null))
+        assertEquals(put(".blood/bin/blood"), Toolchain.installed("blood", home, local))
+    }
 
     fun testRun() {
         myFixture.addFileToProject("p/package.blood", "Package { name: \"p\" }")
