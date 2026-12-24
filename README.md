@@ -23,6 +23,9 @@ or endorsed by [Anomaly](https://github.com/anomalyco/blood) or JetBrains.
 Or download `ij-blood-<version>.zip` from a [release on GitHub](https://github.com/jonnyzzz/ij-blood/releases), and choose it in
 **Settings | Plugins | ⚙ | Install Plugin from Disk...**. [RELEASE_NOTES.md](RELEASE_NOTES.md) says what is new.
 
+Or get an IDE that already has the plugin: [Ratchet IDE](https://ratchet-ide.dev), our experimental, free IntelliJ-based IDE with no AI inside.
+It is a preview, not signed, and may come with an older version of the plugin.
+
 ## Features
 
 - Syntax highlighting for `.blood` files, with color settings, also for code inside of strings, such as `"${total(line)}"`
