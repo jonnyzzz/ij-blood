@@ -16,11 +16,9 @@
 
     <change-notes><![CDATA[
     <ul>
-        <li>New | Blood File makes a file with the namespace of its package</li>
-        <li>Quotes of bytes, C strings, raw strings and characters close themselves</li>
-        <li>New lines are indented by the brackets that are open or closed above</li>
-        <li>On Windows, the plugin finds the blood command where Blood's installer puts it</li>
-        <li>Thanks to Mike Hartington, from whose plugin idea-blood most of this is adapted</li>
+        <li>New | Blood File keeps raw identifiers in the namespace, as in std.r#test</li>
+        <li>Links in the Run window lead to the right place behind an emoji</li>
+        <li>Checks that wait their turn no longer run once checking is turned off</li>
     </ul>
     <p><a href="https://github.com/jonnyzzz/ij-blood/blob/main/RELEASE_NOTES.md">All release notes</a></p>
     ]]></change-notes>
