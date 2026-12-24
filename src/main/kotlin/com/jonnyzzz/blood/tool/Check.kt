@@ -131,15 +131,17 @@ class Checks(private val project: Project, private val scope: CoroutineScope) {
         if (source != null) DaemonCodeAnalyzer.getInstance(project).restart(source, "Checked by blood")
     }
 
+    private fun canCheck() = !isTooSlow && BloodSettings.instance.state.isCheckedOnSave && TrustedProjects.isProjectTrusted(project)
+
     fun request(file: VirtualFile): Job? {
-        if (file.fileType !== BloodFileType || !file.isInLocalFileSystem || isTooSlow) return null
-        if (!BloodSettings.instance.state.isCheckedOnSave || !TrustedProjects.isProjectTrusted(project)) return null
+        if (file.fileType !== BloodFileType || !file.isInLocalFileSystem || !canCheck()) return null
         // The check that waits will read the file as it is then
         if (!waiting.add(file)) return null
         return scope.launch(Dispatchers.IO) {
             val isNew = mutex.withLock {
                 waiting.remove(file)
-                check(file)
+                // Checks may have been turned off while another file was being checked.
+                canCheck() && check(file)
             }
             if (isNew) withContext(Dispatchers.EDT) {
                 // It may have been closed right now
