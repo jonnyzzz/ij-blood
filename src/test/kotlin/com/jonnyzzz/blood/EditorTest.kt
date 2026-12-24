@@ -92,6 +92,13 @@ class EditorTest : BasePlatformTestCase() {
         assertNotNull(ActionManager.getInstance().getAction("com.jonnyzzz.blood.NewFile"))
     }
 
+    fun testNewFileWithRawIdentifiers() {
+        for (name in listOf("std.r#test", "r#fn.util")) {
+            myFixture.addFileToProject("$name/a.blood", "namespace $name;\n")
+            assertEquals(name, NewBloodFile.namespace(myFixture.findFileInTempDir(name)))
+        }
+    }
+
     fun testComment() {
         open("fn f() {\n    a|\n}")
         myFixture.performEditorAction("CommentByLineComment")

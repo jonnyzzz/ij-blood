@@ -28,7 +28,8 @@ class NewBloodFile : CreateFileFromTemplateAction("Blood File", "Create a Blood 
         const val TEMPLATE = "Blood File"
         private const val MAX_FILES = 10
         private const val MAX_TEXT = 100_000
-        private val NAMESPACE = Regex("""^namespace\s+([A-Za-z_][\w.]*)""", RegexOption.MULTILINE)
+        private const val IDENTIFIER = """(?:r#)?[A-Za-z_]\w*"""
+        private val NAMESPACE = Regex("""^namespace\s+($IDENTIFIER(?:\.$IDENTIFIER)*+)""", RegexOption.MULTILINE)
         private val PACKAGE_NAME = Regex("""^\s*(?:Package\s*\{\s*)?name\s*:\s*"([^"]+)"""", RegexOption.MULTILINE)
 
         fun create(name: String, template: FileTemplate, directory: PsiDirectory, isOpened: Boolean): PsiFile? =
