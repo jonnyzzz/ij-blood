@@ -16,15 +16,16 @@
 
     <change-notes><![CDATA[
     <ul>
-        <li>New | Blood File keeps raw identifiers in the namespace, as in std.r#test</li>
-        <li>Links in the Run window lead to the right place behind an emoji</li>
-        <li>Checks that wait their turn no longer run once checking is turned off</li>
+        <li>The results of tests are a tree, which leads to the code and can rerun the failed ones</li>
+        <li>Icons in the gutter show which tests passed, and run all tests of a file</li>
     </ul>
     <p><a href="https://github.com/jonnyzzz/ij-blood/blob/main/RELEASE_NOTES.md">All release notes</a></p>
     ]]></change-notes>
 
     <!-- Only the platform, so that the plugin loads in every IntelliJ-based IDE -->
     <depends>com.intellij.modules.platform</depends>
+    <!-- The tree of tests -->
+    <depends optional="true" config-file="blood-tests.xml">intellij.testRunner.plugin</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <fileType name="Blood" implementationClass="com.jonnyzzz.blood.BloodFileType" fieldName="INSTANCE"

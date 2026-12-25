@@ -17,6 +17,7 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `psi/Types.kt`, `psi/Members.kt` | Simple types of expressions, and all that a type or a namespace has |
 | `features/`, `Editing.kt` | The IDE's features, registered in `plugin.xml` |
 | `run/` | The commands behind the icons in the gutter |
+| `run/TestTree.kt` | Runs `blood test --list --json` for the names, then one `blood test --json`, and fills the IDE's tree of tests |
 | `tool/Check.kt` | Runs `blood check` and shows its errors |
 | `tool/Library.kt` | The standard library. An installed Blood has no sources of it, so this puts them together from `blood map` and `blood show`, once for each version, in the IDE's caches |
 
@@ -34,12 +35,15 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 - **The compiler counts columns in characters**, and the IDE in UTF-16. `Diagnostic.range` converts them.
 - **`blood` runs only in trusted projects**, also for the run icons. What the plugin runs by itself has `BLOOD_TOOLCHAIN_AUTO=0`: a package
   can name a compiler version, which `blood` would download otherwise, as it does for what the user runs. A project has one check at a time.
-- **Only `com.intellij.modules.platform` is a dependency**, so that the plugin loads in every IDE. Use no internal API. The Plugin
+- **Only `com.intellij.modules.platform` is a required dependency**, so that the plugin loads in every IDE. The tree of tests is in a plugin of
+  its own, `intellij.testRunner.plugin`, so only `TestTree.kt` may use its classes. Without it, tests run in a plain console. Use no internal API. The Plugin
   Verifier reports one experimental one, `AdditionalLibraryRootsListener`, which has no replacement.
 - **The plugin's name and ID are both in `build.gradle.kts` and in `plugin.xml`.** The ID can't change after the first upload to Marketplace.
   The name must not have "IntelliJ", "IDEA", "JetBrains" or "Plugin" in it (`PluginNameTest`).
 - **`blood lsp` can't be on for everyone.** It reports errors of unsaved text, and leaves no `.blood` folder. But for Blood's own `pkg/http`, Blood 0.0.20
   took 10 GB of memory and gave no answer within 18 seconds of an edit.
+- **Tests run as in a terminal**, all in one `blood test`. Running them in portions would show results earlier, but changes `--fail-fast` and
+  the order, and costs half a second each. When Blood can report as it goes (anomalyco/blood#5811), `TestProcess` should read that.
 - **Code from others is named in `NOTICE.md`**, with its license, and at the top of the file that has it.
 
 ## Tests
@@ -54,6 +58,7 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | Rename and Safe Delete | `RefactoringTest` |
 | The compiler's errors, with a script in place of `blood` | `CheckTest` |
 | Run icons, links, and reading what `blood` prints | `ToolTest` |
+| The tree of tests, with a script in place of `blood` | `TestTreeTest` |
 
 After a change to the lexer, the parser, the index or resolving, also run what the **Blood sources** workflow runs:
 

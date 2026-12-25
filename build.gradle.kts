@@ -17,6 +17,8 @@ dependencies {
             // The ZIP is the same for each OS, and needs no DMG to be mounted
             useInstaller = false
         }
+        // The tree of tests. It is part of each IDE, and optional in plugin.xml
+        bundledPlugin("intellij.testRunner.plugin")
         jetbrainsRuntime()
         testFramework(TestFrameworkType.Platform)
         // Without a version, each build asks Maven Central for the newest one, and fails when that refuses GitHub's runners

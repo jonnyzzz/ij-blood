@@ -38,6 +38,8 @@ import com.intellij.util.execution.ParametersListUtil
 import com.intellij.util.ui.FormBuilder
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodIcons
+import com.jonnyzzz.blood.psi.Kind
+import com.jonnyzzz.blood.psi.NamedElement
 import com.jonnyzzz.blood.tool.Toolchain
 import com.jonnyzzz.blood.tool.offsetAt
 import java.nio.file.InvalidPathException
@@ -75,24 +77,33 @@ class SourceRunConfiguration(project: Project, factory: ConfigurationFactory) : 
         if (command.isBlank()) throw RuntimeConfigurationError("The command is empty")
     }
 
-    fun start(): ProcessHandler {
+    fun words(): List<String> = ParametersListUtil.parse(command)
+
+    fun line(words: List<String> = words()): GeneralCommandLine {
         // What it runs, and the compiler that a package may ask for, are up to the project
         if (!TrustedProjects.isProjectTrusted(project)) throw ExecutionException("This project isn't trusted. Trust it to run its code")
-        val words = ParametersListUtil.parse(command)
         if (words.isEmpty()) throw ExecutionException("The command is empty")
         // The installer leaves the `PATH` to the user
-        if (words[0] == "blood") words[0] = Toolchain.find()?.toString() ?: throw ExecutionException("There is no blood in your PATH or in ~/.blood/bin. Install it, or set its path in Settings | Languages & Frameworks | Blood")
-        val line = GeneralCommandLine(words).withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE)
-        folder.ifBlank { project.basePath }?.let(line::withWorkDirectory)
-        return ColoredProcessHandler(line).also { ProcessTerminatedListener.attach(it) }
+        val program = if (words[0] == "blood") Toolchain.find()?.toString() ?: throw ExecutionException("There is no blood in your PATH or in ~/.blood/bin. Install it, or set its path in Settings | Languages & Frameworks | Blood") else words[0]
+        val line = GeneralCommandLine(listOf(program) + words.drop(1)).withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE)
+        workingFolder.ifEmpty { null }?.let(line::withWorkDirectory)
+        return line
     }
 
-    override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState = object : CommandLineState(environment) {
-        init {
-            addConsoleFilters(SourceLinks(project, folder.ifBlank { project.basePath.orEmpty() }))
-        }
+    val workingFolder: String get() = folder.ifBlank { project.basePath.orEmpty() }
 
-        override fun startProcess(): ProcessHandler = start()
+    fun start(): ProcessHandler = ColoredProcessHandler(line()).also { ProcessTerminatedListener.attach(it) }
+
+    override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState {
+        val words = words()
+        if (Commands.isForTree(words)) TestRuns.instance?.let { return it.state(this, words) }
+        return object : CommandLineState(environment) {
+            init {
+                addConsoleFilters(SourceLinks(project, workingFolder))
+            }
+
+            override fun startProcess(): ProcessHandler = start()
+        }
     }
 
     override fun getConfigurationEditor(): SettingsEditor<SourceRunConfiguration> = object : SettingsEditor<SourceRunConfiguration>() {
@@ -134,7 +145,13 @@ class SourceRunProducer : LazyRunConfigurationProducer<SourceRunConfiguration>()
 class SourceRunMarkers : RunLineMarkerContributor() {
     override fun getInfo(element: PsiElement): Info? {
         val command = Commands.at(element) ?: return null
-        return Info(AllIcons.RunConfigurations.TestState.Run, ExecutorAction.getActions(0)) { command.line }
+        val item = element.parent as NamedElement
+        val icon = when (item.kind) {
+            Kind.TEST -> getTestStateIcon(TestUrls.test(command.folder.path, item.path), element.project, false)
+            Kind.NAMESPACE -> getTestStateIcon(TestUrls.namespace(command.folder.path, item.path), element.project, true)
+            else -> AllIcons.RunConfigurations.TestState.Run
+        }
+        return Info(icon, ExecutorAction.getActions(0)) { command.line }
     }
 }
 
