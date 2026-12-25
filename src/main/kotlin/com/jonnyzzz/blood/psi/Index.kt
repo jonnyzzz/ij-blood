@@ -50,7 +50,7 @@ class Place(val file: VirtualFile, val declaration: Declaration) {
 /** Where each file declares each name, by the name, by the whole path, and by the path of what has it. */
 class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
     override fun getName(): ID<String, List<Declaration>> = NAME
-    override fun getVersion(): Int = 2
+    override fun getVersion(): Int = 3
     override fun dependsOnFileContent(): Boolean = true
     override fun getInputFilter(): FileBasedIndex.InputFilter = DefaultFileTypeSpecificInputFilter(BloodFileType)
     override fun getKeyDescriptor(): KeyDescriptor<String> = EnumeratorStringDescriptor.INSTANCE
@@ -76,12 +76,17 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
     override fun getIndexer(): DataIndexer<String, List<Declaration>, FileContent> = DataIndexer { content ->
         val found = HashMap<String, MutableList<Declaration>>()
         for (element in PsiTreeUtil.findChildrenOfType(content.psiFile, NamedElement::class.java)) {
-            if (element.kind.isLocal || element.kind == Kind.TEST) continue
+            if (element.kind.isLocal) continue
             val name = element.name?.takeIf { it.length < MAX_NAME } ?: continue
             val isInImpl = element.parent?.parent.elementType === BloodElements.IMPL
             val declaration = Declaration(name, element.textOffset, element.kind, element.container, element.attribute("prelude") != null, isInImpl)
             fun add(key: String) {
                 found.getOrPut(key) { ArrayList(1) }.add(declaration)
+            }
+            // Code can't mention a test
+            if (element.kind == Kind.TEST) {
+                add(TESTS + Paths.join(declaration.container, name))
+                continue
             }
             add(name)
             if (element.kind == Kind.NAMESPACE) add(PATH + name) else {
@@ -102,6 +107,7 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
         private const val MEMBERS = "@"
         private const val IMPLEMENTED = "+"
         private const val PRELUDE = "*"
+        private const val TESTS = "#"
         private const val MAX_NAME = 500
 
         private fun places(key: String, scope: GlobalSearchScope, accepts: (Declaration) -> Boolean): List<Place> {
@@ -116,6 +122,9 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
         fun named(name: String, scope: GlobalSearchScope, accepts: (Declaration) -> Boolean = { true }): List<Place> = places(name, scope, accepts)
 
         fun at(path: String, project: Project): List<Place> = places(PATH + path, GlobalSearchScope.allScope(project)) { true }
+
+        /** The tests that `blood` calls [path]. */
+        fun tests(path: String, project: Project): List<Place> = places(TESTS + path, GlobalSearchScope.allScope(project)) { true }
 
         /** What the type or the namespace at [path] has. */
         fun members(path: String, project: Project): List<Place> = places(MEMBERS + path, GlobalSearchScope.allScope(project)) { true }
@@ -146,7 +155,7 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
             return places(name, scope, accepts).mapNotNull { it.element(manager) }
         }
 
-        fun isName(key: String): Boolean = key.isNotEmpty() && key[0] !in "=@+*"
+        fun isName(key: String): Boolean = key.isNotEmpty() && key[0] !in "=@+*#"
 
         /** The names in the namespaces and types right below [path], such as `text` for `std`. */
         fun containersIn(path: String, project: Project): Set<String> {

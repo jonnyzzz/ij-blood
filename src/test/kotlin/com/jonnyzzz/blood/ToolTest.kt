@@ -55,6 +55,12 @@ class ToolTest : BasePlatformTestCase() {
         assertEquals(command(test), command(inside))
         assertNull(SourceRunMarkers().getInfo(inside))
         assertEquals("blood test src/a.blood in /p", command(myFixture.file))
+
+        // All tests of the file, at its namespace
+        val space = open("p/src/b.blood", "namespace p.|b\ntest \"x\" { }\n")
+        assertEquals("blood test src/b.blood in /p", command(space))
+        assertNotNull(SourceRunMarkers().getInfo(space))
+        assertNull(SourceRunMarkers().getInfo(open("p/src/c.blood", "namespace p.|c\nfn f() {}\n")))
     }
 
     fun testNothingToRun() {

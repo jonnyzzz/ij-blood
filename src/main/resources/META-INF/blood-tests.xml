@@ -1,0 +1,5 @@
+<idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationService serviceInterface="com.jonnyzzz.blood.run.TestRuns" serviceImplementation="com.jonnyzzz.blood.run.TestTree"/>
+    </extensions>
+</idea-plugin>

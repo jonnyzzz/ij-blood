@@ -1,0 +1,71 @@
+package com.jonnyzzz.blood.run
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
+import com.google.gson.JsonParser
+import com.intellij.execution.configurations.RunProfileState
+import com.intellij.openapi.application.ApplicationManager
+
+/** The tree of tests. The IDE has it in a plugin of its own, so nothing else may use its classes. */
+interface TestRuns {
+    fun state(configuration: SourceRunConfiguration, words: List<String>): RunProfileState
+
+    companion object {
+        val instance: TestRuns? get() = ApplicationManager.getApplication().getService(TestRuns::class.java)
+    }
+}
+
+/** What the IDE remembers a test by, to go to it and to show at its icon how it ended. */
+object TestUrls {
+    const val TEST = "blood-test"
+    const val NAMESPACE = "blood-namespace"
+
+    fun test(folder: String, path: String) = "$TEST://$folder::$path"
+    fun namespace(folder: String, path: String) = "$NAMESPACE://$folder::$path"
+}
+
+/** What `blood test --json` says. It is a single object, so there is none before the last test has ended. */
+class TestReport(val tests: List<Test>, val refusals: List<String>, val exitCode: Int) {
+    /** [name] has the namespace in front, and [result] is `null` for a test that didn't run. */
+    class Test(val name: String, val result: Result?)
+
+    /** [problem] is `null` for a test that passed, and [isRefused] says that the compiler didn't accept it. */
+    class Result(val problem: String?, val isRefused: Boolean, val rerun: String, val out: String, val err: String)
+
+    companion object {
+        /** `null` if it is something else, such as a message of a version that knows no `--json`. */
+        fun parse(text: String): TestReport? = try {
+            val report = JsonParser.parseString(text) as? JsonObject
+            val choices = report?.getAsJsonArray("choices")
+            if (choices == null) null else {
+                val tests = choices.map { it.asJsonObject }.map { Test(it.string("name"), result(it)) }
+                val names = tests.mapTo(HashSet()) { it.name }
+                // Those of a test are with the test
+                val refusals = report.getAsJsonArray("refusals")?.map { it.asJsonObject }.orEmpty().filter { it.string("name") !in names }
+                    .map { if (it.string("name") == "request") it.string("why") else "${it.string("name")}: ${it.string("why")}" }
+                TestReport(tests, refusals, report["exit_code"]?.asInt ?: 0)
+            }
+        } catch (_: JsonParseException) {
+            null
+        } catch (_: IllegalStateException) {
+            null
+        } catch (_: ClassCastException) {
+            null
+        } catch (_: NumberFormatException) {
+            null
+        } catch (_: UnsupportedOperationException) {
+            null
+        }
+
+        private fun result(choice: JsonObject): Result? {
+            val refusal = choice.string("refusal")
+            if (refusal.isNotEmpty()) return Result(refusal, true, "", "", "")
+            val seen = choice["observation"] as? JsonObject ?: return null
+            val stop = seen.string("stop")
+            val problem = if (stop == "Complete") null else seen.string("detail").trimEnd().ifEmpty { stop }
+            return Result(problem, false, seen.string("rerun"), seen.string("stdout"), seen.string("stderr"))
+        }
+
+        private fun JsonObject.string(name: String): String = this[name]?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+    }
+}
