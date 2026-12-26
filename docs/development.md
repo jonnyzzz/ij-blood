@@ -20,6 +20,7 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `run/TestRuns.kt` | What `blood test --json` says, and the way to the tree of tests, if the IDE has one |
 | `run/TestTree.kt` | Runs `blood test --list --json` for the names, then one `blood test --json`, and fills the IDE's tree of tests |
 | `tool/Check.kt` | Runs `blood check` and shows its errors |
+| `tool/Mirror.kt` | The copy of a package or a workspace with the text of the editors, for the checks while someone types |
 | `tool/Library.kt` | The standard library. An installed Blood has no sources of it, so this puts them together from `blood map` and `blood show`, once for each version, in the IDE's caches |
 
 ## What must stay true
@@ -42,7 +43,10 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 - **The plugin's name and ID are both in `build.gradle.kts` and in `plugin.xml`.** The ID can't change after the first upload to Marketplace.
   The name must not have "IntelliJ", "IDEA", "JetBrains" or "Plugin" in it (`PluginNameTest`).
 - **`blood lsp` can't be on for everyone.** It reports errors of unsaved text, and leaves no `.blood` folder. But for Blood's own `pkg/http`, Blood 0.0.20
-  took 10 GB of memory and gave no answer within 18 seconds of an edit.
+  took 10 GB of memory and gave no answer within 18 seconds of an edit, and 0.0.23 took as much and gave none in 40 seconds.
+- **Checks while typing run in a copy**, never on the user's files, and only for code that the parser finds complete: for broken syntax, the
+  compiler reports nothing else, and all other errors would vanish. Two checks in a row over 3 seconds turn them off until the project is
+  opened again. In all of Blood, one takes 4 to 7 seconds and 5 GB of memory. In a package of 30 files, it takes 0.3 seconds.
 - **Tests run as in a terminal**, all in one `blood test`. Running them in portions would show results earlier, but changes `--fail-fast` and
   the order, and costs half a second each. When Blood can report as it goes (anomalyco/blood#5811), `TestProcess` should read that.
 - **Code from others is named in `NOTICE.md`**, with its license, and at the top of the file that has it.
@@ -62,6 +66,12 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 - **Runs in one package wait for each other**, and each costs about half a second: 600 small tests took 1.5 s together, and listing them 0.4 s.
 - **Results are cached.** Set `BLOOD_NO_VERDICT_CACHE=1` to measure or to see slow tests again.
 - **`blood check` and `blood test` read saved files only.** The IDE saves all before it runs something.
+- **In a workspace, errors have paths from the folder of `workspace.blood`**, also if `blood check` runs in a package. But for a package that isn't a
+  member, they start at the package. `Checks` accepts both.
+- **Since 0.0.23, Blood keeps its data in `~/.cache/blood/v1/ws/<key>`**, and before in `.blood` in the project. The key depends on the folder, so
+  the copy for checks while typing has the same path each time, and doesn't fill the disk with new ones.
+- **`blood check` follows no symbolic links** to files, so a copy needs real ones. A `--db` folder belongs to one workspace, and can't be
+  shared with a package outside of it.
 - **Before 0.0.22, `blood run` refused a `main` that isn't the package's `entry`**, with "unsupported generics"
   ([#28](https://github.com/jonnyzzz/ij-blood/issues/28)). That was Blood's bug, not the plugin's.
 

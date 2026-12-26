@@ -1,3 +1,15 @@
+# 1.147
+
+The compiler's errors while you type.
+
+## New
+- **The compiler's errors appear while you type**, before the file is saved. Blood checks a copy of the package or the workspace for that, so your
+  files stay as they are. Projects in which that takes over 3 seconds are checked only when a file is saved, as before. You can turn it
+  off in **Settings | Languages & Frameworks | Blood**.
+
+## Fixed
+- **In a workspace, the compiler's errors were missing.** Now they are shown there too.
+
 # 1.146
 
 The results of tests as a tree.

@@ -8,13 +8,21 @@ import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.lang.annotation.AnnotationHolder
 import com.intellij.lang.annotation.Annotator
 import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.PathManager
+import com.intellij.openapi.application.ReadConstraint
+import com.intellij.openapi.application.constrainedReadAction
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.editor.Document
+import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.RangeMarker
+import com.intellij.openapi.editor.event.DocumentEvent
+import com.intellij.openapi.editor.event.DocumentListener
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileDocumentManagerListener
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -23,9 +31,12 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.util.io.NioFiles
+import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiManager
+import com.intellij.psi.util.PsiTreeUtil
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodFileType
 import com.jonnyzzz.blood.BloodLexer
@@ -33,10 +44,12 @@ import com.jonnyzzz.blood.BloodTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 
@@ -95,17 +108,18 @@ data class Diagnostic(val message: String, val path: String, val line: Int, val 
 }
 
 /**
- * Runs `blood check` on a file that was opened, saved or loaded again, and keeps what it found.
+ * Runs `blood check` on a file that was opened, saved or loaded again, and keeps what it found. While someone types, it runs in a [Mirror].
  *
  * This is no ExternalAnnotator: the IDE asks such a one only when the text changes, and not when it is saved, which is when the compiler
  * can read it.
  */
 @Service(Service.Level.PROJECT)
-class Checks(private val project: Project, private val scope: CoroutineScope) {
+class Checks(private val project: Project, private val scope: CoroutineScope) : Disposable {
     /** The place moves along with the text. */
     class Problem(val message: String, val place: RangeMarker)
 
-    private class Request(val folder: Path, val path: String, val document: Document, val stamp: Long)
+    /** [places] are the names that `blood` may have for the file. [texts] aren't saved yet, and are by their paths in the folder [all]. */
+    private class Request(val all: Path, val folder: Path, val path: String, val places: Set<String>, val document: Document, val stamp: Long, val texts: Map<Path, String>)
 
     private val problems = ConcurrentHashMap<VirtualFile, List<Problem>>()
     private val waiting = ConcurrentHashMap.newKeySet<VirtualFile>()
@@ -113,6 +127,42 @@ class Checks(private val project: Project, private val scope: CoroutineScope) {
     /** The compiler uses all cores and much memory, so there is only one at a time. */
     private val mutex = Mutex()
     @Volatile private var isTooSlow = false
+
+    /** The first check in a copy has to make it, and `blood` knows nothing yet. So only two slow ones in a row count. */
+    @Volatile private var slowInCopy = 0
+    @Volatile private var typing: Job? = null
+    private var mirror: Pair<Path, Mirror>? = null
+    private val copies: Path = PathManager.getSystemDir().resolve("blood-check").resolve(project.locationHash)
+
+    init {
+        EditorFactory.getInstance().eventMulticaster.addDocumentListener(object : DocumentListener {
+            override fun documentChanged(event: DocumentEvent) {
+                val file = FileDocumentManager.getInstance().getFile(event.document) ?: return
+                if (file.fileType === BloodFileType && canCheckCopy() && isShown(file)) typed(file)
+            }
+        }, this)
+    }
+
+    override fun dispose() {
+        ApplicationManager.getApplication().executeOnPooledThread {
+            try {
+                NioFiles.deleteRecursively(copies)
+            } catch (e: IOException) {
+                logger<Checks>().info("The copy for blood check stays: ${e.message}")
+            }
+        }
+    }
+
+    private fun canCheckCopy() = slowInCopy < 2 && BloodSettings.instance.state.isCheckedWhileTyping && canCheck()
+
+    /** Checks the text of the editor once nobody has typed for a moment. */
+    private fun typed(file: VirtualFile) {
+        typing?.cancel()
+        typing = scope.launch(Dispatchers.IO) {
+            delay(PAUSE)
+            show(file, mutex.withLock { canCheckCopy() && check(file, true) })
+        }
+    }
 
     fun problems(file: VirtualFile): List<Problem> = problems[file].orEmpty()
 
@@ -128,6 +178,7 @@ class Checks(private val project: Project, private val scope: CoroutineScope) {
     /** Shows the errors of the files that are open, or takes them away. */
     fun settingsChanged() {
         isTooSlow = false
+        slowInCopy = 0
         val files = FileEditorManager.getInstance(project).openFiles.filter { it.fileType === BloodFileType }
         if (BloodSettings.instance.state.isCheckedOnSave) return files.forEach { request(it) }
         problems.keys.toList().forEach(::forget)
@@ -149,33 +200,47 @@ class Checks(private val project: Project, private val scope: CoroutineScope) {
             val isNew = mutex.withLock {
                 waiting.remove(file)
                 // Checks may have been turned off while another file was being checked.
-                canCheck() && check(file)
+                canCheck() && check(file, false)
             }
-            if (isNew) withContext(Dispatchers.EDT) {
-                // It may have been closed right now
-                if (isShown(file)) refresh(file) else forget(file)
-            }
+            show(file, isNew)
+        }
+    }
+
+    private suspend fun show(file: VirtualFile, isNew: Boolean) {
+        if (isNew) withContext(Dispatchers.EDT) {
+            // It may have been closed right now
+            if (isShown(file)) refresh(file) else forget(file)
         }
     }
 
     /** Says whether there is something new to show. */
-    private suspend fun check(file: VirtualFile): Boolean {
-        val request = readAction { prepare(file) } ?: return false
+    private suspend fun check(file: VirtualFile, isTyped: Boolean): Boolean {
+        val request = (if (isTyped) constrainedReadAction(ReadConstraint.withDocumentsCommitted(project)) { prepare(file, true) } else readAction { prepare(file, false) }) ?: return false
         val command = Toolchain.find() ?: return false
+        val start = System.nanoTime()
         val output = try {
-            Toolchain.run(command, request.folder, listOf("check", "--json", "--all-errors", request.path), TIMEOUT)
+            val folder = if (isTyped) (copy(request) ?: return false).target.resolve(request.all.relativize(request.folder)) else request.folder
+            Toolchain.run(command, folder, listOf("check", "--json", "--all-errors", request.path), TIMEOUT)
         } catch (e: ExecutionException) {
             logger<Checks>().info("blood check didn't start: ${e.message}")
             return false
+        } catch (e: IOException) {
+            logger<Checks>().info("No copy for blood check: ${e.message}")
+            return false
+        }
+        if (isTyped) {
+            slowInCopy = if (System.nanoTime() - start > SLOW_IN_COPY) slowInCopy + 1 else 0
+            if (slowInCopy == 2) logger<Checks>().info("blood check is too slow to run while typing, so it runs only for saved files")
+            if (output.isTimeout) return false
         }
         if (output.isTimeout) {
             isTooSlow = true
             logger<Checks>().warn("blood check took over ${TIMEOUT / 1000} s, so it won't run again until the project is reopened")
             return false
         }
-        val found = Diagnostic.parse(output.stdout).filter { it.path == request.path.removePrefix("./") }.take(MAX_SHOWN)
+        val found = Diagnostic.parse(output.stdout).filter { it.path in request.places }.take(MAX_SHOWN)
         return readAction {
-            // For another text, the places would be wrong. It is checked when it is saved
+            // For another text, the places would be wrong. It has a check of its own
             if (!file.isValid || request.document.modificationStamp != request.stamp || !isShown(file)) return@readAction false
             val before = problems[file].orEmpty()
             val now = found.mapNotNull { diagnostic -> diagnostic.range(request.document)?.let { Problem(diagnostic.message, request.document.createRangeMarker(it)) } }
@@ -185,25 +250,49 @@ class Checks(private val project: Project, private val scope: CoroutineScope) {
         }
     }
 
-    private fun prepare(file: VirtualFile): Request? {
+    /** `null` if there is too much to copy. */
+    private fun copy(request: Request): Mirror? {
+        val copy = mirror?.takeIf { it.first == request.all }?.second ?: Mirror(request.all, copies).also { mirror = request.all to it }
+        if (copy.update(request.texts)) return copy
+        slowInCopy = 2
+        logger<Checks>().info("${request.all} is too big to copy, so blood check runs only for saved files")
+        return null
+    }
+
+    private fun prepare(file: VirtualFile, isTyped: Boolean): Request? {
         if (project.isDisposed || !file.isValid || !ProjectFileIndex.getInstance(project).isInContent(file)) return null
         val documents = FileDocumentManager.getInstance()
         val document = documents.getDocument(file) ?: return null
-        // The compiler reads the file, so its lines would be those of another text
-        if (documents.isFileModified(file)) return null
+        // The compiler reads the file, so its lines would be those of another text. A saved file has a check already
+        if (documents.isFileModified(file) != isTyped) return null
+        // The parser shows what is unfinished, and the compiler would say nothing about the rest
+        if (isTyped && PsiManager.getInstance(project).findFile(file)?.let { PsiTreeUtil.hasErrorElements(it) } != false) return null
         val root = Toolchain.root(file) ?: return null
-        return Request(root.toNioPath(), Toolchain.argument(file, root) ?: return null, document, document.modificationStamp)
+        val workspace = Toolchain.workspace(root)
+        val all = (workspace ?: root).toNioPath()
+        val texts = if (!isTyped) emptyMap() else documents.unsavedDocuments.mapNotNull { unsaved ->
+            val path = documents.getFile(unsaved)?.takeIf { it.isInLocalFileSystem }?.toNioPath()?.takeIf { it.startsWith(all) } ?: return@mapNotNull null
+            all.relativize(path) to unsaved.text
+        }.toMap()
+        val places = setOfNotNull(VfsUtilCore.getRelativePath(file, root), workspace?.let { VfsUtilCore.getRelativePath(file, it) })
+        return Request(all, root.toNioPath(), Toolchain.argument(file, root) ?: return null, places, document, document.modificationStamp, texts)
     }
 
     private companion object {
         const val TIMEOUT = 60_000
+
+        /** Milliseconds without typing before a check. */
+        const val PAUSE = 500L
+
+        /** Nanoseconds. Errors that come later than this are no help while typing, and such checks take gigabytes of memory. */
+        const val SLOW_IN_COPY = 3_000_000_000
 
         /** Nobody reads more, and the IDE gets slow with thousands of errors in one place. */
         const val MAX_SHOWN = 500
     }
 }
 
-/** Shows what the compiler found in the file as it was last saved. */
+/** Shows what the compiler found last. */
 class CompilerErrors : Annotator {
     override fun annotate(element: PsiElement, holder: AnnotationHolder) {
         if (element !is BloodFile || holder.isBatchMode) return
