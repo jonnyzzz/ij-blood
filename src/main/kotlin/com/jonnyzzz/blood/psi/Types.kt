@@ -196,10 +196,42 @@ object Types {
     /** Where the type starts that a function returns. */
     fun result(function: PsiElement): PsiElement? = next(function.node.findChildByType(BloodTokens.ARROW)?.psi)
 
-    /** Where the types of a function's parameters start, by its patterns. */
-    internal fun parameterTypes(function: PsiElement): List<PsiElement?> =
-        function.children.firstOrNull { it.elementType === BloodElements.PARAMETERS }?.children.orEmpty().filter { it.elementType === BloodElements.PATTERN }
-            .map { pattern -> next(pattern).takeIf { it.elementType === BloodTokens.COLON }?.let(::next) }
+    /** Where the types of a function's parameters start, by its patterns. The patterns inside a `|T| -> R` type are no parameters. */
+    internal fun parameterTypes(function: PsiElement): List<PsiElement?> {
+        val parameters = function.children.firstOrNull { it.elementType === BloodElements.PARAMETERS } ?: return emptyList()
+        val types = ArrayList<PsiElement?>()
+        var isInLambda = false
+        var isInDefault = false
+        var pattern: PsiElement? = null
+        var part = parameters.node.firstChildNode
+        while (part != null) {
+            val element = part.psi
+            val type = part.elementType
+            when {
+                isInDefault -> {}
+                type === BloodTokens.PIPE -> isInLambda = !isInLambda
+                isInLambda -> {}
+                type === BloodElements.PATTERN -> pattern = element
+                type === BloodTokens.COLON && pattern != null -> {
+                    types.add(next(element))
+                    pattern = null
+                }
+                type === BloodTokens.EQ && pattern != null -> {
+                    types.add(null)
+                    pattern = null
+                    isInDefault = true
+                }
+                type === BloodTokens.COMMA -> {
+                    if (pattern != null) types.add(null)
+                    pattern = null
+                }
+            }
+            if (type === BloodTokens.COMMA && !isInLambda) isInDefault = false
+            part = part.treeNext
+        }
+        if (pattern != null) types.add(null)
+        return types
+    }
 
     /** What the type parameters of [function] stand for where it is called as `callee<A>(..)` or `a.callee(..)`. */
     private fun known(function: NamedElement, callee: ReferenceElement, depth: Int): Map<PsiElement, BloodType> {
@@ -278,7 +310,13 @@ object Types {
         val function = targets(callee).singleOrNull()?.takeIf { it.kind == Kind.FUNCTION } ?: return null
         val pipe = parameterTypes(function).lastOrNull()?.takeIf { it.elementType === BloodTokens.PIPE } ?: return null
         val index = closure.children.filter { it.elementType === BloodElements.PATTERN }.indexOf(pattern)
-        return at(parts(next(pipe)).getOrNull(index), known(function, callee, depth))
+        return at(lambdaParameter(parts(next(pipe)).getOrNull(index)), known(function, callee, depth))
+    }
+
+    /** Where the type of one parameter of a `|T, U| -> R` starts, as the parser wraps it in a pattern that also holds `mut`. */
+    private fun lambdaParameter(parameter: PsiElement?): PsiElement? {
+        if (parameter == null || parameter.elementType !== BloodElements.PATTERN) return parameter
+        return generateSequence(parameter.firstChild) { it.nextSibling }.firstOrNull { it.text.isNotBlank() && it.elementType !== BloodTokens.KEYWORD }
     }
 
     /** The type of the expression that starts with [first], unless an operator makes it something else. */
