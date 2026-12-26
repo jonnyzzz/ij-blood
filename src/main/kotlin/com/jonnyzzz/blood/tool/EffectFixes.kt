@@ -1,0 +1,116 @@
+package com.jonnyzzz.blood.tool
+
+import com.intellij.codeInsight.intention.IntentionAction
+import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.TextRange
+import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiWhiteSpace
+import com.intellij.psi.util.elementType
+import com.jonnyzzz.blood.BloodElements
+import com.jonnyzzz.blood.BloodFile
+import com.jonnyzzz.blood.BloodTokens
+import com.jonnyzzz.blood.psi.BloodScope
+import com.jonnyzzz.blood.psi.Expressions
+import com.jonnyzzz.blood.psi.Kind
+import com.jonnyzzz.blood.psi.NamedElement
+import com.jonnyzzz.blood.psi.Paths
+import com.jonnyzzz.blood.psi.Types
+import com.jonnyzzz.blood.psi.back
+import com.jonnyzzz.blood.psi.next
+import com.jonnyzzz.blood.psi.plainName
+
+/**
+ * Adds to a function's signature what the compiler says is missing there: a service in `needs`, or an error in `fails`.
+ *
+ * @property callee the call that fails, if it has no `?` yet
+ */
+class AddEffect(private val clause: String, private val names: List<String>, private val callee: String?, private val offset: () -> Int?) : IntentionAction {
+    override fun getText(): String {
+        val what = names.joinToString { "'${it.substringAfterLast('.')}'" }
+        return if (callee != null) "Pass $what on with '?'" else "Add $what to '$clause'"
+    }
+
+    override fun getFamilyName(): String = "Add to 'needs' or 'fails'"
+    override fun startInWriteAction(): Boolean = true
+
+    override fun isAvailable(project: Project, editor: Editor?, file: PsiFile?): Boolean {
+        val place = file?.let(::place) ?: return false
+        return function(place) != null && (callee == null || call(file, place) != null)
+    }
+
+    override fun invoke(project: Project, editor: Editor?, file: PsiFile?) {
+        val place = file?.let(::place) ?: return
+        val function = function(place) ?: return
+        val document = file.viewProvider.document ?: return
+        // From the end on, so that the places in front stay right
+        if (callee != null) document.insertString((call(file, place) ?: return).endOffset, "?")
+        insert(function)?.let { (at, text) -> document.insertString(at, text) }
+        PsiDocumentManager.getInstance(project).commitDocument(document)
+    }
+
+    private fun place(file: PsiFile): PsiElement? = if (file is BloodFile) offset()?.let(file::findElementAt) else null
+
+    /** A test needs no `fails`, and what implements a trait or a service has the signature of that. */
+    private fun function(place: PsiElement): NamedElement? {
+        val top = generateSequence(place) { it.parent }.firstOrNull { it.parent is BloodFile } as? NamedElement
+        return top?.takeIf { it.kind == Kind.FUNCTION && BloodScope.body(it)?.textRange?.contains(place.textRange) == true }
+    }
+
+    /** The call of [callee] that starts at [place]. */
+    private fun call(file: PsiFile, place: PsiElement): TextRange? {
+        val name = plainName(callee!!.substringAfterLast('.'))
+        val at = place.textRange
+        return Expressions.around(file, at).firstOrNull { found ->
+            found.range.startOffset == at.startOffset && found.last.elementType === BloodElements.BLOCK && Types.callee(found.last)?.let { plainName(it.text) } == name
+        }?.range?.takeIf { range -> file.findElementAt(range.endOffset).elementType !== BloodTokens.QUESTION }
+    }
+
+    /** Where to put the names, and with what around them. */
+    private fun insert(function: NamedElement): Pair<Int, String>? {
+        val body = BloodScope.body(function) ?: return null
+        val parts = generateSequence(function.children.firstOrNull { it.elementType === BloodElements.PARAMETERS }?.nextSibling) { it.nextSibling }.takeWhile { it !== body }.toList()
+        val word = parts.firstOrNull { it.text == clause && next(it).elementType === BloodElements.BLOCK }
+        if (word != null) {
+            val block = next(word)!!
+            val named = generateSequence(block.firstChild) { it.nextSibling }.filter { it !is PsiWhiteSpace }.joinToString("") { it.text }.removeSurrounding("{", "}").split(',')
+            val missing = names.map { shortened(it, function) }.filter { it !in named && names.none { name -> name in named && shortened(name, function) == it } }
+            if (missing.isEmpty()) return null
+            val last = back(block.lastChild)?.takeIf { it !== block.firstChild } ?: return block.firstChild.textRange.endOffset to " ${missing.joinToString()} "
+            return last.textRange.endOffset to (if (last.elementType === BloodTokens.COMMA) " " else ", ") + missing.joinToString()
+        }
+        // `needs` stands before `fails`, and both before the contracts
+        val behind = if (clause == "needs") setOf("fails", "requires", "ensures") else setOf("requires", "ensures")
+        val next = parts.firstOrNull { it.text in behind } ?: body
+        return next.textRange.startOffset to "$clause { ${names.joinToString { shortened(it, function) }} } "
+    }
+
+    /** `shop.Bad` is `Bad` in the namespace `shop`. */
+    private fun shortened(name: String, function: NamedElement): String {
+        val path = name.split('.')
+        val plain = path.joinToString(".") { plainName(it) }
+        for (count in 1 until path.size) {
+            val short = path.takeLast(count)
+            if (BloodScope.byPath(short.map(::plainName), function).let { found -> found.isNotEmpty() && found.all { it.path == plain } }) return short.joinToString(".")
+        }
+        return name
+    }
+
+    companion object {
+        private const val NAME = "`([\\w.#]+)`"
+        private val NEEDS = Regex("this call needs $NAME, which the enclosing definition does not hold.*")
+        private val FAILS = Regex("$NAME is not handled here — add .*")
+        private val CALL = Regex("$NAME raises ($NAME(?:, $NAME)*), which (?:is|are) not handled here.*")
+        private val NAMES = Regex(NAME)
+
+        /** What mends the error with this [message] of the compiler. */
+        fun of(message: String, offset: () -> Int?): AddEffect? {
+            NEEDS.matchEntire(message)?.let { return AddEffect("needs", listOf(it.groupValues[1]), null, offset) }
+            FAILS.matchEntire(message)?.let { return AddEffect("fails", listOf(it.groupValues[1]), null, offset) }
+            val call = CALL.matchEntire(message) ?: return null
+            return AddEffect("fails", NAMES.findAll(call.groupValues[2]).map { it.groupValues[1] }.toList(), call.groupValues[1], offset)
+        }
+    }
+}
