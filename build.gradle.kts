@@ -53,6 +53,8 @@ intellijPlatform {
         id = "com.jonnyzzz.blood"
         name = "Blood Language"
         version = project.version.toString()
+        // What is new in this version, as the IDE and JetBrains Marketplace show it
+        changeNotes = providers.fileContents(layout.projectDirectory.file("RELEASE_NOTES.md")).asText.map(::newestNotes)
 
         ideaVersion {
             sinceBuild = "262"
@@ -78,4 +80,29 @@ intellijPlatform {
             }
         }
     }
+}
+
+/** The first section of `RELEASE_NOTES.md` as HTML. It has only headings, lists, paragraphs, bold text, code and links. */
+fun newestNotes(text: String): String {
+    val lines = text.lines()
+    val version = lines.first().removePrefix("# ")
+    fun html(line: String) = line.trim().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        .replace(Regex("`([^`]+)`"), "<code>$1</code>").replace(Regex("""\*\*(.+?)\*\*"""), "<b>$1</b>").replace(Regex("""!\[([^]]*)]\((https:[^)]+)\)"""), "<img src=\"$2\" alt=\"$1\" width=\"700\">").replace(Regex("""\[([^]]+)]\((https:[^)]+)\)"""), "<a href=\"$2\">$1</a>")
+    val blocks = mutableListOf<String>()
+    for (line in lines.drop(1).takeWhile { !it.startsWith("# ") }) when {
+        line.isBlank() -> blocks.add("")
+        line.startsWith("## ") || line.startsWith("- ") || blocks.lastOrNull().isNullOrEmpty() -> blocks.add(line)
+        // A long line goes on in the next one
+        else -> blocks[blocks.lastIndex] += " " + line.trim()
+    }
+    val result = StringBuilder("<h3>What's new in $version</h3>\n")
+    var isList = false
+    for (block in blocks.filter { it.isNotEmpty() }) {
+        val isItem = block.startsWith("- ")
+        if (isItem != isList) result.append(if (isItem) "<ul>\n" else "</ul>\n")
+        isList = isItem
+        result.append(if (isItem) "<li>${html(block.drop(2))}</li>\n" else if (block.startsWith("## ")) "<p><b>${html(block.drop(3))}</b></p>\n" else "<p>${html(block)}</p>\n")
+    }
+    if (isList) result.append("</ul>\n")
+    return result.append("<p><a href=\"https://github.com/jonnyzzz/ij-blood/blob/main/RELEASE_NOTES.md\">All release notes</a></p>").toString()
 }

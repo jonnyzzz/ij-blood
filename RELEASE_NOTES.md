@@ -1,3 +1,21 @@
+# 1.148
+
+Introduce Variable, and fixes for missing effects and errors.
+
+## New
+- **Fixes for a signature that lacks something.** When the compiler says that a function uses a service or raises an error that its signature
+  doesn't name, **Alt+Enter** adds it to `needs` or `fails`, and puts a `?` behind the call if there is none.
+- **Introduce Variable** puts the selected expression, or one at the caret, into a `let` in front of its statement. If that would change when or
+  whether the code runs, such as behind `&&`, it says so and changes nothing.
+
+![Introduce Variable puts a call and a condition into variables](https://raw.githubusercontent.com/jonnyzzz/ij-blood/main/docs/screenshots/introduce-variable.gif)
+
+![Two fixes complete the signature of a function that reads a file](https://raw.githubusercontent.com/jonnyzzz/ij-blood/main/docs/screenshots/effects.gif)
+
+## Fixed
+- After `if at < from { .. }`, and the same with `quote` or `try` as a variable, code further down could be seen as part of the `if`.
+- In a closure with a written type, such as `|a: u8| -> Point { x }`, Rename took `x` for a field.
+
 # 1.147
 
 The compiler's errors while you type.

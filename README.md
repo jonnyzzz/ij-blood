@@ -38,6 +38,8 @@ It is a preview, not signed, and may come with an older version of the plugin.
 - The results of tests as a tree, which leads to the code and can rerun the failed ones
 - Links in the output that lead to the code
 - Usage counts next to functions and types, such as `3 usages`. A click lists them
+- Fixes that add a missing service to `needs` and a missing error to `fails`, from what the compiler says
+- Introduce Variable, which puts an expression into a `let`, and says why if that would change what the code does
 - Safe Delete, which shows a declaration's usages first if there are any
 - Quick documentation, with the signature, the contract and the `///` comments
 - Go to Class and Go to Symbol, the structure view and breadcrumbs
@@ -53,7 +55,7 @@ It is a preview, not signed, and may come with an older version of the plugin.
 - To check a file, the plugin runs `blood check`. Before version 0.0.23, Blood keeps its data for that in a folder `.blood` in your project
   ([#5](https://github.com/jonnyzzz/ij-blood/issues/5)). Update Blood, or add the folder to your `.gitignore`. Checks run only in projects that
   you trust, and you can turn them off in the settings.
-- Blood has no formatter yet, so there is no Reformat Code ([#1](https://github.com/jonnyzzz/ij-blood/issues/1)). There is no Introduce Variable either ([#6](https://github.com/jonnyzzz/ij-blood/issues/6)).
+- Blood has no formatter yet, so there is no Reformat Code ([#1](https://github.com/jonnyzzz/ij-blood/issues/1)).
 - The results of tests appear when all of them have ended, since Blood reports none before that ([anomalyco/blood#5811](https://github.com/anomalyco/blood/issues/5811)).
 
 ## Screenshots
@@ -71,6 +73,14 @@ The code is [a small example](docs/screenshots/demo).
 **The compiler's errors**, here for a string where a number belongs:
 
 ![A string underlined in red, with the message: type_mismatch: expected u64, found str](docs/screenshots/errors.png)
+
+**Fixes for a signature** that lacks a service or an error:
+
+![A function that reads a file gets its needs, its fails and a question mark from two fixes](docs/screenshots/effects.gif)
+
+**Introduce Variable:**
+
+![A call and a condition become variables with names of their own](docs/screenshots/introduce-variable.gif)
 
 **Quick documentation**, also of the standard library:
 
@@ -140,8 +150,8 @@ GitHub Actions has four workflows:
   try another commit or branch.
 - **Release** is run by hand on `main`. It does the same as Build, and makes a GitHub pre-release with `ij-blood-<version>.zip`, `EULA.md`,
   `LICENSE.md` and `NOTICE.md`. The version is `1.<build counter>`: 1.141 for the first release, and then one more than the last release's.
-  Its notes are `RELEASE_NOTES.md`, which has to start with that version. The short ones for Marketplace are in `change-notes` in
-  `plugin.xml`. A run that fails uses up no version. To rehearse a release, push to the branch `release-check`: that makes a draft, checks
+  Its notes are `RELEASE_NOTES.md`, which has to start with that version. The build also puts its first
+  section into the plugin as "What's new", for the IDE and Marketplace. A run that fails uses up no version. To rehearse a release, push to the branch `release-check`: that makes a draft, checks
   it, and deletes it. Releases are meant to be
   [immutable](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases), with
   **Settings | General | Releases | Enable release immutability**.

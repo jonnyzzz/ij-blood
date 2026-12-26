@@ -271,6 +271,16 @@ public class Shot implements StartupActivity.DumbAware {
                 });
                 recorder.start();
             });
+            case "choose" -> onScreen(() -> { // The selected line of the list that is open, as Enter does
+                // A hint of the editor may be open too
+                for (var popup : com.intellij.openapi.ui.popup.StackingPopupDispatcher.getInstance().getPopupStream().toList()) {
+                    if (popup instanceof com.intellij.ui.popup.list.ListPopupImpl list) { list.handleSelect(true); return; }
+                    var list = popup instanceof com.intellij.ui.popup.AbstractPopup p ? com.intellij.util.ui.UIUtil.findComponentOfType(p.getComponent(), javax.swing.JList.class) : null;
+                    var enter = list == null ? null : list.getActionForKeyStroke(javax.swing.KeyStroke.getKeyStroke("ENTER"));
+                    if (enter != null) { enter.actionPerformed(new java.awt.event.ActionEvent(list, java.awt.event.ActionEvent.ACTION_PERFORMED, "enter")); return; }
+                }
+                throw new IllegalStateException("No list is open");
+            });
             case "stop" -> onScreen(() -> recorder.stop());
             default -> throw new IllegalStateException("What is " + command + "?");
         }

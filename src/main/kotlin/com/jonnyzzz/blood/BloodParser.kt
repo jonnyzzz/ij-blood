@@ -244,7 +244,8 @@ class BloodParser : PsiParser {
                     if (at(T.LPAREN)) brackets(Inside.CODE)
                     if (at(T.LBRACE)) brackets(Inside.CODE)
                 } else reference()
-                "provide", "quote", "try", "needs", "from", "fails" -> if (next === T.LBRACE) {
+                // The `from` of `if at < from { .. }` is a name
+                "provide", "quote", "try", "needs", "from", "fails" -> if (next === T.LBRACE && headAt == closers.size && (needsMore() || previous === T.GT)) reference() else if (next === T.LBRACE) {
                     keyword()
                     brackets(Inside.CODE)
                 } else if ((b.tokenText == "try" || b.tokenText == "fails") && startsOperand(next)) keyword() else reference()

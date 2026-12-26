@@ -20,6 +20,7 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `run/TestRuns.kt` | What `blood test --json` says, and the way to the tree of tests, if the IDE has one |
 | `run/TestTree.kt` | Runs `blood test --list --json` for the names, then one `blood test --json`, and fills the IDE's tree of tests |
 | `tool/Check.kt` | Runs `blood check` and shows its errors |
+| `tool/EffectFixes.kt` | Fixes for a missing `needs` or `fails`, from the text of the compiler's errors |
 | `tool/Mirror.kt` | The copy of a package or a workspace with the text of the editors, for the checks while someone types |
 | `tool/Library.kt` | The standard library. An installed Blood has no sources of it, so this puts them together from `blood map` and `blood show`, once for each version, in the IDE's caches |
 
@@ -70,10 +71,19 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
   member, they start at the package. `Checks` accepts both.
 - **Since 0.0.23, Blood keeps its data in `~/.cache/blood/v1/ws/<key>`**, and before in `.blood` in the project. The key depends on the folder, so
   the copy for checks while typing has the same path each time, and doesn't fill the disk with new ones.
+- **The path in an error of `blood check` is behind the last ` at `**, since messages have that word too, as in "provide it at the root".
+- **The compiler doesn't look for a plain name in the namespaces around**: `Error` of `jwt` has to be `jwt.Error` in `jwt.bench`.
 - **`blood check` follows no symbolic links** to files, so a copy needs real ones. A `--db` folder belongs to one workspace, and can't be
   shared with a package outside of it.
 - **Before 0.0.22, `blood run` refused a `main` that isn't the package's `entry`**, with "unsupported generics"
   ([#28](https://github.com/jonnyzzz/ij-blood/issues/28)). That was Blood's bug, not the plugin's.
+- `let a = b` needs no type, except for `.None` and `.Some(1)`, lists, `3 == 3`, characters, and calls such as `Json.read(..)` that return `Self`.
+  A plain number is fine if a later use gives it a type, which the bounds of a range and the items of a tuple don't.
+- A variable for a field, `let r = d.raw`, is a view. What borrows from it can't be returned.
+- `quote`, `try`, `from`, `needs`, `fails` and `provide` are names in the head of an `if` or a `while`: `if at < from { .. }`.
+- The checker infers types in both directions with unification, and settles a method call only when its receiver's type is known. The language server
+  only reads what a finished check found: its hover shows the signature of what is called, and never the type of a variable.
+- `.clone()` and `.copy()` are built into the compiler and have no declaration, so nothing to go to.
 
 ## What the IDE does
 
@@ -93,7 +103,9 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | Typing, colors, structure, documentation, folding | `EditorTest` |
 | Completion | `CompletionTest` |
 | Rename and Safe Delete | `RefactoringTest` |
+| Introduce Variable | `IntroduceVariableTest` |
 | The compiler's errors, with a script in place of `blood` | `CheckTest` |
+| Fixes for a missing `needs` or `fails`, with the messages of Blood 0.0.23 | `EffectFixesTest` |
 | Run icons, links, and reading what `blood` prints | `ToolTest` |
 | The tree of tests, with a script in place of `blood` | `TestTreeTest` |
 
@@ -111,6 +123,9 @@ The same test passes with the 6,135 files of Blood 0.0.23.
 
 No test runs the real `blood`: the screenshot tool does. After a change to resolving or to Rename, it is worth it to rename some hundred random
 declarations in packages of a copy of Blood, and to run `blood check` on each result. That found most of Rename's bugs, which no other test had.
+For Introduce Variable, one random expression in each function of a dozen packages was put into a `let`: the compiler refused 0.2% of 10,000.
+For the fixes of signatures, `needs` and `fails` were cut from 91 functions in four packages. Three rounds of the compiler's errors and their
+fixes brought all packages back to no errors.
 Rename those with a warning too, to see whether it is right. Dialogs and freezes show only in a real IDE with a big project.
 
 ### In a real IDE
@@ -146,6 +161,14 @@ python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/di
 python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/distributions/ij-blood-1.0-dev.zip docs/screenshots/tool/tests.txt docs/screenshots
 ```
 
+The short recordings of single features come from a script each, and have its name: `introduce-variable.txt` makes `introduce-variable.gif`. A new
+feature that one can see gets one too. It goes into the README, and with its full address into `RELEASE_NOTES.md`, from where it gets into
+"What's new" of the plugin. Merge the picture before the release, since the address is that of `main`:
+
+```shell
+python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/distributions/ij-blood-1.0-dev.zip docs/screenshots/tool/effects.txt docs/screenshots
+```
+
 The video for YouTube, in 4K with captions, and its thumbnail come from `youtube.txt`. They are too big for the repository, so give it
 another folder:
 
@@ -172,7 +195,7 @@ The window comes to the front once, for the list of completion. It leaves out Je
 
 The order that works:
 
-1. Merge the pull request once all its checks have passed, with `RELEASE_NOTES.md` and `change-notes` for the next version in it.
+1. Merge the pull request once all its checks have passed, with `RELEASE_NOTES.md` for the next version in it.
 2. Run **Release** on `main`, and compare the files of the release with the repository's: the version and the ID in `plugin.xml`, and the documents.
 3. Run **Publish to JetBrains Marketplace** with that version. It answers `"approve":false`, since JetBrains reviews each version, so far
    within a day. [This list](https://plugins.jetbrains.com/api/plugins/37676/updates) has `"approve": true` afterwards.
@@ -181,7 +204,8 @@ What to mind:
 
 - **After a change to a workflow or the build, rehearse:** `git push origin main:release-check`, and delete the branch after the run.
 - **Don't push workflow changes to `main` while a release or a rehearsal runs.** GitHub then refuses to create the release.
-- **`RELEASE_NOTES.md` has to start with the next version**, or the release stops at once. Update `change-notes` in `plugin.xml` with it.
+- **`RELEASE_NOTES.md` has to start with the next version**, or the release stops at once. Its first section is
+  also what the IDE and Marketplace show as "What's new": the build puts it into `plugin.xml`, and a release without it stops.
 - **Don't rehearse while a release waits to start.** GitHub keeps only one waiting run, and would drop the release.
 - **The files and the tag of a published release are final**, as releases are immutable. A fix needs the next version. Only the notes can
   still be changed.

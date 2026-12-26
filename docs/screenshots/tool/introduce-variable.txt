@@ -1,0 +1,30 @@
+# Introduce Variable: introduce-variable.gif
+size 900 470 2
+open cart.blood
+smart
+wait 5000
+hide Project
+top 33
+caret sum += line.to|tal()
+focus
+record
+wait 1500
+action IntroduceVariable
+wait 1300
+type price
+wait 900
+action NextTemplateVariable
+wait 1500
+caret .Coupon { cents, .. } => if ce|nts > sum
+wait 900
+action IntroduceVariable
+wait 1800
+choose
+wait 1300
+type is_free
+wait 900
+action NextTemplateVariable
+wait 2500
+stop
+has cart.blood let price = line.total()
+has cart.blood let is_free = cents > sum
