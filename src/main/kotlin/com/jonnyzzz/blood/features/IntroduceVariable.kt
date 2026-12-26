@@ -1,13 +1,18 @@
 package com.jonnyzzz.blood.features
 
 import com.intellij.codeInsight.template.TemplateBuilderImpl
+import com.intellij.codeInsight.template.impl.ConstantNode
 import com.intellij.codeInsight.template.impl.TextExpression
+import com.intellij.lang.injection.InjectedLanguageManager
 import com.intellij.openapi.actionSystem.DataContext
+import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.ScrollType
+import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.ThrowableComputable
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElement
@@ -33,6 +38,9 @@ import com.jonnyzzz.blood.psi.plainName
 
 private const val TITLE = "Introduce Variable"
 
+/** Nobody reads a longer list, and every prefix of a sum is one of them. */
+private const val MAX_SHOWN = 30
+
 /** Puts an expression into a `let` in front of its statement. The compiler infers the type, so none is written. */
 class IntroduceVariable : RefactoringActionHandler {
     override fun invoke(project: Project, elements: Array<out PsiElement>, context: DataContext?) {}
@@ -42,27 +50,39 @@ class IntroduceVariable : RefactoringActionHandler {
         PsiDocumentManager.getInstance(project).commitDocument(editor.document)
         val selection = editor.selectionModel
         fun refuse(problem: String) = CommonRefactoringUtil.showErrorHint(project, editor, problem, TITLE, null)
+        if (InjectedLanguageManager.getInstance(project).isInjectedFragment(file)) return refuse("There can be no variable here")
         if (selection.hasSelection()) {
             val range = trimmed(editor.document.immutableCharSequence, selection.selectionStart, selection.selectionEnd)
-            val expression = Expressions.around(file, range).firstOrNull { it.range == range } ?: return refuse("Select a whole expression")
+            val expression = compute(project) { Expressions.around(file, range).firstOrNull { it.range == range } } ?: return refuse("Select a whole expression")
             introduce(project, editor, file, expression, ::refuse)
             return
         }
         val offset = editor.caretModel.offset
-        // The caret may be behind the last character
-        val around = listOf(offset, offset - 1).filter { it >= 0 }.map { Expressions.around(file, TextRange(it, it)) }.firstOrNull { it.isNotEmpty() } ?: return refuse("There is no expression at the caret")
-        val possible = around.filter { it.problem == null && Expressions.place(it).first != null }
+        val (possible, problem) = compute(project) {
+            // The caret may be behind the last character
+            val around = listOf(offset, offset - 1).filter { it >= 0 }.map { Expressions.around(file, TextRange(it, it)) }.firstOrNull { it.isNotEmpty() }.orEmpty()
+            val possible = around.asSequence().filter { it.problem == null && Expressions.place(it).first != null }.take(MAX_SHOWN).toList()
+            possible to if (possible.isNotEmpty()) null else around.take(MAX_SHOWN).firstNotNullOfOrNull { it.takeIf { it.problem == null }?.let(Expressions::place)?.second } ?: around.firstOrNull()?.problem
+        }
+        val stamp = editor.document.modificationStamp
         when (possible.size) {
-            0 -> refuse(around.firstNotNullOfOrNull { it.takeIf { it.problem == null }?.let(Expressions::place)?.second } ?: around.first().problem ?: "There is no expression at the caret")
+            0 -> refuse(problem ?: "There is no expression at the caret")
             1 -> introduce(project, editor, file, possible.single(), ::refuse)
-            else -> IntroduceTargetChooser.showIntroduceTargetChooser(editor, possible.map(::Target), { introduce(project, editor, file, it.expression, ::refuse) }, "Expressions", 0)
+            else -> IntroduceTargetChooser.showIntroduceTargetChooser(editor, possible.map(::Target), {
+                // The places are those of the text that was there before
+                if (editor.document.modificationStamp == stamp) introduce(project, editor, file, it.expression, ::refuse)
+            }, "Expressions", 0)
         }
     }
+
+    /** The types may be in files that aren't loaded yet, so this can be cancelled. */
+    private fun <T> compute(project: Project, action: () -> T): T =
+        ProgressManager.getInstance().runProcessWithProgressSynchronously(ThrowableComputable<T, RuntimeException> { runReadActionBlocking(action) }, TITLE, true, project)
 
     private class Target(val expression: Expression) : IntroduceTarget {
         override fun getTextRange(): TextRange = expression.range
         override fun getPlace(): PsiElement = expression.first
-        override fun render(): String = expression.text.replace(Regex("\\s+"), " ").let { if (it.length > 80) it.take(80) + "..." else it }
+        override fun render(): String = expression.text.replace(Regex("\\s+"), " ").let { if (it.length > 80) it.take(40) + " ... " + it.takeLast(35) else it }
         override fun isValid(): Boolean = expression.first.isValid && expression.last.isValid
     }
 
@@ -76,9 +96,10 @@ class IntroduceVariable : RefactoringActionHandler {
 
     private fun introduce(project: Project, editor: Editor, file: PsiFile, expression: Expression, refuse: (String) -> Unit) {
         expression.problem?.let { return refuse(it) }
-        val (place, problem) = Expressions.place(expression)
+        val (found, names) = compute(project) { Expressions.place(expression) to names(expression) }
+        val (place, problem) = found
         if (place == null) return refuse(problem.orEmpty())
-        val names = names(expression)
+        if (editor.document.getRangeGuard(place.start.textRange.startOffset, place.end.textRange.endOffset) != null) return refuse("This code can't be changed")
         WriteCommandAction.runWriteCommandAction(project, TITLE, null, {
             val (declared, used) = insert(editor.document, expression, place, names.first())
             PsiDocumentManager.getInstance(project).commitDocument(editor.document)
@@ -87,7 +108,7 @@ class IntroduceVariable : RefactoringActionHandler {
             editor.scrollingModel.scrollToCaret(ScrollType.MAKE_VISIBLE)
             val variable = PsiTreeUtil.getParentOfType(file.findElementAt(declared), NamedElement::class.java, false)?.nameIdentifier ?: return@runWriteCommandAction
             val builder = TemplateBuilderImpl(file)
-            builder.replaceElement(variable, "name", TextExpression(names.first()), true)
+            builder.replaceElement(variable, "name", if (names.size > 1) ConstantNode(names.first()).withLookupStrings(names) else TextExpression(names.first()), true)
             used?.let(file::findElementAt)?.let { builder.replaceElement(it, "usage", "name", false) }
             builder.run(editor, true)
         }, file)

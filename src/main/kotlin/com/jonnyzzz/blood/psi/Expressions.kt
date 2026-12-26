@@ -19,7 +19,7 @@ import com.jonnyzzz.blood.BloodTokens
  */
 class Expression internal constructor(val first: PsiElement, val last: PsiElement, val problem: String?, internal val parts: List<Expression> = emptyList(), internal val limits: List<Limit> = emptyList()) {
     val range: TextRange get() = TextRange(first.textRange.startOffset, last.textRange.endOffset)
-    val text: String get() = first.containingFile.text.substring(range.startOffset, range.endOffset)
+    val text: String get() = first.containingFile.viewProvider.contents.subSequence(range.startOffset, range.endOffset).toString()
 }
 
 /** Code in [range] can't be evaluated before the expression around it, for the reason [why]. */
@@ -31,6 +31,9 @@ class LetPlace(val start: PsiElement, val end: PsiElement, val arm: Boolean)
 object Expressions {
     private const val MAX_PARTS = 2000
     private const val MAX_DEPTH = 100
+
+    /** Type arguments and the parameters of a closure are shorter than this. */
+    private const val MAX_HEADER = 200
 
     /** Those with [range] in them, the smallest first. */
     fun around(file: PsiElement, range: TextRange): List<Expression> {
@@ -87,16 +90,22 @@ object Expressions {
     }
 
     private const val TOO_LONG = "The statement is too long"
-    private const val REORDERED = "Code before it in the statement changes what it uses, or uses what it changes"
+    private const val REORDERED = "Code before it in the statement has to run first"
 
-    /** Whether a call in front of [expression] changes a variable that is in it, as in `g(mut s) + s.n`, or the other way round. */
+    /**
+     * Whether a call in front of [expression] changes a variable that is in it, as in `g(mut s) + s.n`, or the other way round. Also whether
+     * the code in front may leave, as in `may()? + 1 / n`, or both use services, so that someone could see the other order.
+     */
     private fun isReordered(start: PsiElement, expression: Expression): Boolean {
         val range = expression.range
         val from = start.textRange.startOffset
         if (from == range.startOffset) return false
         val file = expression.first.containingFile
+        val front = TextRange(from, range.startOffset)
+        if (leaves(file, range).any { it.elementType !== BloodTokens.IDENTIFIER && it.elementType !== BloodTokens.DOT } && leaves(file, front).any { it.elementType === BloodTokens.QUESTION || it.elementType === BloodTokens.KEYWORD && it.text in LEAVING }) return true
         val inside = mentions(file, range)
-        val before = mentions(file, TextRange(from, range.startOffset))
+        val before = mentions(file, front)
+        if (usesService(file, range) && usesService(file, front)) return true
         val used = inside.mapTo(HashSet()) { it.text }
         val changedBefore = before.filter { isChanged(it, range.startOffset) }.map { it.text }
         if (changedBefore.any { it in used }) return true
@@ -105,10 +114,16 @@ object Expressions {
         return changedInside.isNotEmpty() && before.any { it.text in changedInside && !isReceiver(it, range) }
     }
 
+    private fun leaves(file: PsiElement, range: TextRange): Sequence<PsiElement> =
+        generateSequence(file.findElementAt(range.startOffset)) { PsiTreeUtil.nextLeaf(it) }.takeWhile { it.textRange.startOffset < range.endOffset }.filter { it !is PsiWhiteSpace && it !is PsiComment }
+
+    private fun usesService(file: PsiElement, range: TextRange) = leaves(file, range).map { it.parent }.any { callee ->
+        callee is ReferenceElement && next(callee).elementType === BloodElements.BLOCK && targets(callee).any { function -> generateSequence(function.firstChild) { it.nextSibling }.any { it.isWord("needs") } || function.parent.let { it is NamedElement && it.kind == Kind.SERVICE } }
+    }
+
     /** The variables in [range]. */
     private fun mentions(file: PsiElement, range: TextRange): List<PsiElement> =
-        generateSequence(file.findElementAt(range.startOffset)) { PsiTreeUtil.nextLeaf(it) }.takeWhile { it.textRange.startOffset < range.endOffset }
-            .map { it.parent }.filter { it is ReferenceElement && back(it).elementType !== BloodTokens.DOT }.toList()
+        leaves(file, range).map { it.parent }.filter { it is ReferenceElement && back(it).elementType !== BloodTokens.DOT }.toList()
 
     /** What the calls on [variable] are given, as in `v.lines.push(..)`. */
     private fun calls(variable: PsiElement): Sequence<Pair<ReferenceElement, PsiElement>> {
@@ -188,7 +203,7 @@ object Expressions {
         val owner = part.parent ?: return emptyList()
         if (owner.elementType === BloodElements.STRING_LITERAL || owner.elementType === BloodElements.PATTERN || owner.elementType === BloodElements.PARAMETERS || part is PsiWhiteSpace || part is PsiComment) return emptyList()
         val hasStatements = owner.elementType === BloodElements.BLOCK && owner.firstChild.elementType === BloodTokens.LBRACE
-        fun ends(element: PsiElement?) = element == null || element.elementType === BloodTokens.COMMA || element.elementType === BloodTokens.SEMICOLON
+        fun ends(element: PsiElement?) = element == null || element.elementType === BloodTokens.COMMA && !isInHeader(element) || element.elementType === BloodTokens.SEMICOLON
         if (ends(part)) return emptyList()
         val parts = ArrayDeque<PsiElement>()
         parts.add(part)
@@ -207,6 +222,47 @@ object Expressions {
         else if (parts.firstOrNull()?.let { it is ReferenceElement && isShorthand(it) } == true) return emptyList()
         return Grouping(parts.toList()).all()
     }
+
+    /** Whether the [comma] is in the type arguments of `f<A, B>(..)`, or in the parameters of `|a, b| ..`. */
+    private fun isInHeader(comma: PsiElement): Boolean {
+        for (part in generateSequence(back(comma)) { back(it) }.take(MAX_HEADER)) {
+            if (part.elementType === BloodTokens.SEMICOLON) return false
+            if (part.elementType === BloodTokens.PIPE) return isOperand(part) && generateSequence(comma) { next(it) }.take(MAX_HEADER).any { it.elementType === BloodTokens.PIPE }
+            if (part.elementType === BloodTokens.LT && typesEnd(part)?.let { it.textRange.startOffset > comma.textRange.startOffset } == true) return true
+        }
+        return false
+    }
+
+    /** Whether something new starts at [part], so that a `|` there is no operator. */
+    private fun isOperand(part: PsiElement): Boolean = when (back(part).elementType) {
+        null, BloodTokens.COMMA, BloodTokens.EQ, BloodTokens.LPAREN, BloodTokens.LBRACE, BloodTokens.LBRACKET, BloodTokens.COLON, BloodTokens.SEMICOLON, BloodTokens.FAT_ARROW, BloodTokens.OPERATOR, BloodTokens.KEYWORD -> true
+        else -> isStart(part)
+    }
+
+    /** The `>` of the type arguments that start at [open], or `null` if that is an operator, as in the compiler's `expr_type_args_follow`. */
+    private fun typesEnd(open: PsiElement): PsiElement? {
+        var angles = 0
+        for (part in generateSequence(open) { next(it) }.take(MAX_HEADER)) {
+            when (part.elementType) {
+                BloodTokens.LT -> angles++
+                BloodTokens.GT -> angles--
+                BloodTokens.GT_GT -> angles -= 2
+                BloodTokens.COMMA, BloodTokens.DOT, BloodTokens.ARROW, BloodTokens.PIPE, BloodTokens.NUMBER, BloodElements.REFERENCE, BloodElements.PARAMETERS -> {}
+                BloodElements.BLOCK -> if (part.firstChild.elementType === BloodTokens.LBRACE) return null
+                BloodTokens.KEYWORD -> if (part.text !in TYPE_WORDS) return null
+                BloodTokens.OPERATOR -> if (part.text != "||") return null
+                else -> return null
+            }
+            if (angles <= 0) {
+                val behind = next(part)
+                val isEnd = behind == null || behind.elementType === BloodElements.BLOCK || behind.elementType === BloodTokens.DOT || behind.elementType === BloodTokens.COMMA || behind.elementType === BloodTokens.SEMICOLON || behind.elementType === BloodTokens.RPAREN || behind.elementType === BloodTokens.RBRACE || behind.elementType === BloodTokens.RBRACKET
+                return part.takeIf { angles == 0 && (isEnd || generateSequence(part.nextSibling) { it.nextSibling }.takeWhile { it !== behind }.any { it.textContains('\n') }) }
+            }
+        }
+        return null
+    }
+
+    private val TYPE_WORDS = setOf("fn", "view", "mut", "move", "dyn", "Self", "from")
 
     private val LEVELS: Map<String, Int> = mapOf(
         "||" to 1, "&&" to 2, "==" to 4, "!=" to 4, "<" to 5, "<=" to 5, ">" to 5, ">=" to 5, "|" to 6, "^" to 7, "&" to 8, "<<" to 9, ">>" to 9, "+" to 10, "-" to 10, "*" to 11, "/" to 11, "%" to 11,
@@ -238,19 +294,21 @@ object Expressions {
             val found = mutableListOf<Expression>()
             while (at < parts.size) {
                 val start = at
-                val value = if (part.elementType === BloodTokens.PIPE) closure() else range()
+                val value = if (part.elementType === BloodTokens.PIPE || part.isSign("||")) closure() else range()
                 if (value != null) found.add(if (value.isUntyped && isInTuple(value.first)) value.with(NEEDS_TYPE) else value)
                 if (at == start) at++
             }
             return found
         }
 
-        /** `|a, b| a + b`. A body in braces has room for a variable. */
+        /** `|a, b| a + b` and `|| 5`. A body in braces has room for a variable. */
         private fun closure(): Expression? {
             val first = parts[at++]
-            while (part != null && part.elementType !== BloodTokens.PIPE) at++
-            if (part == null) return null
-            at++
+            if (first.elementType === BloodTokens.PIPE) {
+                while (part != null && part.elementType !== BloodTokens.PIPE) at++
+                if (part == null) return null
+                at++
+            }
             if (part.elementType === BloodTokens.ARROW) while (part != null && !isBlock(part)) at++
             if (part == null) return null
             if (isBlock(part)) return Expression(first, parts[at++], IN_CLOSURE)
@@ -390,19 +448,8 @@ object Expressions {
                         isCall = false
                         if (last.elementType === BloodTokens.NUMBER) isPath = false
                     }
-                    sign.elementType === BloodTokens.LT && sign.prevSibling === last && sign.nextSibling !is PsiWhiteSpace -> {
-                        var angles = 0
-                        var end = at
-                        while (end < parts.size) {
-                            when (parts[end].elementType) {
-                                BloodTokens.LT -> angles++
-                                BloodTokens.GT -> angles--
-                                BloodTokens.GT_GT -> angles -= 2
-                            }
-                            if (angles <= 0) break
-                            end++
-                        }
-                        if (end == parts.size) return null
+                    sign.elementType === BloodTokens.LT -> {
+                        val end = typesEnd(sign)?.let { close -> (at..<parts.size).firstOrNull { parts[it] === close } } ?: break
                         cut(steps)
                         last = parts[end]
                         at = end + 1

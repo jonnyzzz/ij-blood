@@ -86,7 +86,8 @@ data class Diagnostic(val message: String, val path: String, val line: Int, val 
 
     companion object {
         private const val MAX_TEXT = 4000
-        private val PLACE = Regex("^(?:\\[\\w+] rejected )?(.*?)(?: \\([^()]*\\))? at (\\S.*):(\\d+):(\\d+)(?: \\(expr \\d+\\))?$")
+        /** The message may have an `at` too, as in `provide it at the root`, so the path is behind the last one. */
+        private val PLACE = Regex("^(?:\\[\\w+] rejected )?(.*?)(?: \\([^()]*\\))? at ((?! )(?:(?! at ).)+):(\\d+):(\\d+)(?: \\(expr \\d+\\))?$")
 
         /** Reads the output of `blood check --json`. */
         fun parse(output: String): List<Diagnostic> {
@@ -301,7 +302,7 @@ class CompilerErrors : Annotator {
             val place = problem.place
             if (!place.isValid || place.startOffset == place.endOffset || place.endOffset > element.textLength) continue
             val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(place.textRange)
-            AddEffect.of(problem.message) { place.takeIf { it.isValid }?.startOffset }?.let(shown::withFix)
+            AddEffect.of(problem.message, element) { place.takeIf { it.isValid }?.startOffset }?.let(shown::withFix)
             shown.create()
         }
     }

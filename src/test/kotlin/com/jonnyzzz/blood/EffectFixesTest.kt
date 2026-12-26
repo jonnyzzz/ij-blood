@@ -8,15 +8,15 @@ import com.jonnyzzz.blood.tool.AddEffect
 class EffectFixesTest : BasePlatformTestCase() {
     private val library = "namespace shop\nstruct Bad { code: u64 }\nenum Worse { A }\nfn may(n: u64) -> u64 fails { Bad } { n }\n"
 
-    private fun needs(name: String) = "this call needs `$name`, which the enclosing definition does not hold — write `needs { $name }` on it, or provide it at the root"
-    private fun fails(name: String) = "`$name` is not handled here — add `$name` to this function's `fails { ... }` clause (`fails { $name }` where it has none), or handle it with `try { ... } catch { $name { .. } => ... }`"
-    private fun raises(call: String, vararg names: String) = "`$call` raises ${names.joinToString { "`$it`" }}, which ${if (names.size == 1) "is" else "are"} not handled here — write `try ...`, or handle them with `catch`"
+    private fun needs(name: String) = "service_wiring: this call needs `$name`, which the enclosing definition does not hold — write `needs { $name }` on it, or provide it at the root"
+    private fun fails(name: String) = "unhandled_failure: `$name` is not handled here — add `$name` to this function's `fails { ... }` clause (`fails { $name }` where it has none), or handle it with `try { ... } catch { $name { .. } => ... }`"
+    private fun raises(call: String, vararg names: String) = "unhandled_failure: `$call` raises ${names.joinToString { "`$it`" }}, which ${if (names.size == 1) "is" else "are"} not handled here — write `try ...`, or handle them with `catch`"
 
     private fun fix(message: String, code: String): String? {
         val text = library + code
         val offset = text.indexOf('|')
         myFixture.configureByText("a.blood", text.removeRange(offset, offset + 1))
-        val fix = AddEffect.of(message) { offset } ?: return null
+        val fix = AddEffect.of(message, myFixture.file) { offset } ?: return null
         if (!fix.isAvailable(project, myFixture.editor, myFixture.file)) return null
         WriteCommandAction.runWriteCommandAction(project) { fix.invoke(project, myFixture.editor, myFixture.file) }
         return myFixture.editor.document.text.removePrefix(library)
@@ -35,9 +35,27 @@ class EffectFixesTest : BasePlatformTestCase() {
     fun testFails() {
         check(fails("shop.Bad"), "fn f() -> u64 { |may(1)? }", "fn f() -> u64 fails { Bad } { may(1)? }")
         check(fails("shop.Worse"), "fn f() -> u64 fails { Bad } { |fail Worse.A }", "fn f() -> u64 fails { Bad, Worse } { fail Worse.A }")
-        check(fails("other.Bad"), "fn f() -> u64 fails { } { |go()? }", "fn f() -> u64 fails { other.Bad } { go()? }".replace("{ other.Bad }", "{ other.Bad  }"))
+        check(fails("other.Bad"), "fn f() -> u64 fails { } { |go()? }", "fn f() -> u64 fails { other.Bad } { go()? }")
         check(fails("shop.Bad"), "fn f(n: u64) requires n > 1 { |may(n)? }", "fn f(n: u64) fails { Bad } requires n > 1 { may(n)? }")
     }
+
+    fun testOtherVariant() = check(
+        "unsupported_type: `.A` is not a variant of any type in this function's `fails` row (`shop.Bad`): write the full type, as `Type.A`, or add the error type to the function's `fails` row",
+        "fn f() -> u64 fails { Bad } { |fail .A }", "fn f() -> u64 fails { Bad, Worse } { fail .A }",
+    )
+
+    fun testOtherNamespace() {
+        myFixture.addFileToProject("b.blood", "namespace shop\nstruct Far { n: u64 }")
+        myFixture.configureByText("c.blood", "namespace shop.more\nfn f() { go()? }")
+        val fix = AddEffect.of(fails("shop.Far"), myFixture.file) { myFixture.file.text.indexOf("go") }!!
+        WriteCommandAction.runWriteCommandAction(project) { fix.invoke(project, myFixture.editor, myFixture.file) }
+        assertEquals("namespace shop.more\nfn f() fails { shop.Far } { go()? }", myFixture.editor.document.text)
+    }
+
+    fun testVariant() = check(
+        "unsupported_type: `.A` has no error type to name: this function's `fails` row is empty, so write the full type, as `MyErr.A`, or add the error type to the function's `fails` row",
+        "fn f() -> u64 { |fail .A }", "fn f() -> u64 fails { Worse } { fail .A }",
+    )
 
     fun testCall() {
         check(raises("shop.may", "shop.Bad"), "fn f() -> u64 { 1 + |may(1) }", "fn f() -> u64 fails { Bad } { 1 + may(1)? }")
@@ -50,6 +68,6 @@ class EffectFixesTest : BasePlatformTestCase() {
         check(needs("std.sys.Fs"), "impl T for P { fn f() { |read() } }", null)
         check(needs("std.sys.Fs"), "test \"a\" { |read() }", null)
         check(raises("shop.may", "shop.Bad"), "fn f() { |other(1) }", null)
-        check("no method `may` on `u64`", "fn f() { |may(1) }", null)
+        check("dot_call: no method `may` on `u64`", "fn f() { |may(1) }", null)
     }
 }

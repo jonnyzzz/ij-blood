@@ -17,10 +17,12 @@ import com.jonnyzzz.blood.psi.Expressions
 import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
 import com.jonnyzzz.blood.psi.Paths
+import com.jonnyzzz.blood.psi.ReferenceElement
 import com.jonnyzzz.blood.psi.Types
 import com.jonnyzzz.blood.psi.back
 import com.jonnyzzz.blood.psi.next
 import com.jonnyzzz.blood.psi.plainName
+import com.jonnyzzz.blood.psi.targets
 
 /**
  * Adds to a function's signature what the compiler says is missing there: a service in `needs`, or an error in `fails`.
@@ -78,7 +80,7 @@ class AddEffect(private val clause: String, private val names: List<String>, pri
             val named = generateSequence(block.firstChild) { it.nextSibling }.filter { it !is PsiWhiteSpace }.joinToString("") { it.text }.removeSurrounding("{", "}").split(',')
             val missing = names.map { shortened(it, function) }.filter { it !in named && names.none { name -> name in named && shortened(name, function) == it } }
             if (missing.isEmpty()) return null
-            val last = back(block.lastChild)?.takeIf { it !== block.firstChild } ?: return block.firstChild.textRange.endOffset to " ${missing.joinToString()} "
+            val last = back(block.lastChild)?.takeIf { it !== block.firstChild } ?: return block.firstChild.textRange.endOffset to " ${missing.joinToString()}" + if (block.firstChild.nextSibling is PsiWhiteSpace) "" else " "
             return last.textRange.endOffset to (if (last.elementType === BloodTokens.COMMA) " " else ", ") + missing.joinToString()
         }
         // `needs` stands before `fails`, and both before the contracts
@@ -87,28 +89,32 @@ class AddEffect(private val clause: String, private val names: List<String>, pri
         return next.textRange.startOffset to "$clause { ${names.joinToString { shortened(it, function) }} } "
     }
 
-    /** `shop.Bad` is `Bad` in the namespace `shop`. */
+    /** `shop.Bad` is `Bad` in the namespace `shop`, but not in `shop.more`. */
     private fun shortened(name: String, function: NamedElement): String {
-        val path = name.split('.')
-        val plain = path.joinToString(".") { plainName(it) }
-        for (count in 1 until path.size) {
-            val short = path.takeLast(count)
-            if (BloodScope.byPath(short.map(::plainName), function).let { found -> found.isNotEmpty() && found.all { it.path == plain } }) return short.joinToString(".")
-        }
-        return name
+        val namespace = Paths.namespace(function)
+        return if (namespace.isNotEmpty() && name.substringBeforeLast('.', "").split('.').joinToString(".") { plainName(it) } == namespace) name.substringAfterLast('.') else name
     }
 
     companion object {
         private const val NAME = "`([\\w.#]+)`"
-        private val NEEDS = Regex("this call needs $NAME, which the enclosing definition does not hold.*")
-        private val FAILS = Regex("$NAME is not handled here — add .*")
-        private val CALL = Regex("$NAME raises ($NAME(?:, $NAME)*), which (?:is|are) not handled here.*")
+        private val NEEDS = Regex("service_wiring: this call needs $NAME, which the enclosing definition does not hold.*")
+        private val FAILS = Regex("unhandled_failure: $NAME is not handled here — add .*")
+        private val CALL = Regex("unhandled_failure: $NAME raises ($NAME(?:, $NAME)*), which (?:is|are) not handled here.*")
+        private val VARIANT = Regex("unsupported_type: `\\.\\w+` (?:has no error type to name: this function's `fails` row is empty|is not a variant of any type in this function's `fails` row).*")
         private val NAMES = Regex(NAME)
 
         /** What mends the error with this [message] of the compiler. */
-        fun of(message: String, offset: () -> Int?): AddEffect? {
+        fun of(message: String, file: PsiFile, offset: () -> Int?): AddEffect? {
             NEEDS.matchEntire(message)?.let { return AddEffect("needs", listOf(it.groupValues[1]), null, offset) }
             FAILS.matchEntire(message)?.let { return AddEffect("fails", listOf(it.groupValues[1]), null, offset) }
+            if (VARIANT.matches(message)) {
+                // The place is that of `fail`
+                val word = offset()?.let(file::findElementAt) ?: return null
+                val at = (if (word.text == "fail") next(word) else word) ?: return null
+                val variant = (if (at.elementType === BloodTokens.DOT) next(at) else at.parent) as? ReferenceElement ?: return null
+                val owner = targets(variant).filter { it.kind == Kind.VARIANT }.map { it.container }.distinct().singleOrNull() ?: return null
+                return AddEffect("fails", listOf(owner), null, offset)
+            }
             val call = CALL.matchEntire(message) ?: return null
             return AddEffect("fails", NAMES.findAll(call.groupValues[2]).map { it.groupValues[1] }.toList(), call.groupValues[1], offset)
         }

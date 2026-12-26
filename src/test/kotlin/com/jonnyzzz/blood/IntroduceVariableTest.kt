@@ -49,6 +49,26 @@ class IntroduceVariableTest : BasePlatformTestCase() {
         check("fn f(a: u64, b: u64) { [[a * b]] + a }", "fn f(a: u64, b: u64) { let value = a * b; value + a }")
     }
 
+    /** Found by a review: these would run code that was skipped, or not compile. */
+    fun testHeaders() {
+        assertEquals("It is evaluated only if what is on its left doesn't decide", problemOrResult("fn f(ok: bool, n: u64) -> bool { ok && n<[[10u64 / n]] }"))
+        assertEquals("It is evaluated when the closure is called", problemOrResult("fn f(n: u64) -> u64 { skip(|| [[10u64 / n]]) }"))
+        assertEquals("It is evaluated when the closure is called", problemOrResult("fn f() -> u64 { apply(|x, y| [[x * y]]) }"))
+        assertEquals("It is evaluated when the closure is called", problemOrResult("fn f() -> u64 { apply(1, |x: u64, y: Vec<u64>| [[x * 2]]) }"))
+        assertEquals("no expression", problemOrResult("fn f() -> u64 { pick<u64, [[u64>(1u64, 2u64)]] }"))
+        check("fn f() -> u64 { 1 + [[pick<u64, Vec<u64>>(1u64, 2u64)]] }", "fn f() -> u64 { let value = pick<u64, Vec<u64>>(1u64, 2u64); 1 + value }")
+        check("fn f(a: u64, b: u64) { g(a | b, [[a * b]] | b) }", "fn f(a: u64, b: u64) { let value = a * b; g(a | b, value | b) }")
+        check("fn f(a: u64, b: u64) { g(a < b, [[a * b]] > b) }", "fn f(a: u64, b: u64) { let value = a * b; g(a < b, value > b) }")
+    }
+
+    fun testFailsBefore() {
+        val first = "Code before it in the statement has to run first"
+        assertEquals(first, problemOrResult("fn f(n: u64) -> u64 fails { Bad } { may(1)? + [[10u64 / n]] }"))
+        check("fn f(p: P) -> u64 fails { Bad } { may(1)? + [[p.n]] }", "fn f(p: P) -> u64 fails { Bad } { let n = p.n; may(1)? + n }")
+        assertEquals(first, problemOrResult("fn a() -> u64 needs { S } { 1 }\nfn f() -> u64 needs { S } { a() + [[a()]] }"))
+        check("fn f() -> u64 { inc(1) + [[inc(2)]] }", "fn f() -> u64 { let value = inc(2); inc(1) + value }")
+    }
+
     fun testRefusals() {
         val decides = "It is evaluated only if what is on its left doesn't decide"
         assertEquals(decides, problemOrResult("fn f(a: u64) { a > 1 && [[inc(a)]] > 2 }"))
@@ -79,7 +99,7 @@ class IntroduceVariableTest : BasePlatformTestCase() {
 
     /** What is computed first may depend on it. */
     fun testOrder() {
-        val order = "Code before it in the statement changes what it uses, or uses what it changes"
+        val order = "Code before it in the statement has to run first"
         assertEquals(order, problemOrResult("fn take(mut p: P) -> u64 { 1 }\nfn f(mut p: P) { inc(take(mut p) + [[p.n]]) }"))
         assertEquals(order, problemOrResult("fn P.next(mut p: P) -> u64 { 1 }\nfn f(mut p: P) { inc(p.next() + [[p.n]]) }"))
         assertEquals(order, problemOrResult("fn P.next(mut p: P) -> u64 { 1 }\nfn f(mut p: P) { inc(p.n + [[p.next()]]) }"))
