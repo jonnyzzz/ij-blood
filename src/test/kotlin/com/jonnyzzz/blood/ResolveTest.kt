@@ -188,6 +188,65 @@ class ResolveTest : BasePlatformTestCase() {
         check("fn f(<def>x: u8) { P { a: <use>x } }")
     }
 
+    /** Both sides of an operator have one type, and Blood takes a number for a `u64` or an `f64` if nothing says more. */
+    fun testOperators() {
+        fun to8(vararg declared: String) = "namespace std\n" + listOf("u8", "u16", "u32", "u64", "i64", "f64", "bool").joinToString("\n") { "pub fn std.$it.to_u8(x: $it) -> u8 {}" }
+            .let { all -> declared.fold(all) { text, type -> text.replace("fn std.$type.to_u8", "fn std.$type.<def>to_u8") } }
+        for ((type, code) in listOf(
+            "u32" to "(a + 1).<use>to_u8()", "u32" to "(1 + a).<use>to_u8()", "u32" to "(a >> 3 & 0xff).<use>to_u8()", "u32" to "((a - 1) * 2).<use>to_u8()", "u32" to "(-a).<use>to_u8()",
+            "u64" to "(1 + 2).<use>to_u8()", "u64" to "(1 << 3).<use>to_u8()", "f64" to "(1.5 * 2.0).<use>to_u8()", "i64" to "(1i64 + 2).<use>to_u8()", "u64" to "(0xfe + 1).<use>to_u8()",
+            "bool" to "(a > 1).<use>to_u8()", "bool" to "(a == 1 && a < 3).<use>to_u8()", "bool" to "(!(a == 1)).<use>to_u8()", "bool" to "(o is .None).<use>to_u8()",
+            "u32" to "let b = a + 1\n b.<use>to_u8()", "bool" to "let b = a < 1\n b.<use>to_u8()",
+            "u64" to "for i in 0..40 { i.<use>to_u8() }", "u32" to "for i in 0..a { i.<use>to_u8() }", "u32" to "for i in 1..a - 1 { (i * 3).<use>to_u8() }", "i64" to "for i in 1i64..=9 { i.<use>to_u8() }", "u32" to "[i.<use>to_u8() for i in 0..a]",
+            "u32" to "(if a > 1 { a } else { 2 }).<use>to_u8()", "u32" to "let b = if a > 1 { 2 } else { let c = 1\n a }\n b.<use>to_u8()", "u32" to "let b = if a > 1 { return } else if a > 2 { a } else { 1 }\n b.<use>to_u8()",
+            "u32" to "let b = match a { 1 => a, _ => 2 }\n b.<use>to_u8()", "u32" to "let b = match a { 1 => { let c = 1\n a } _ => 2 }\n b.<use>to_u8()",
+            "u32" to "(o ?? 0).<use>to_u8()", "u32" to "let t = (1u8, a)\n t.1.<use>to_u8()", "u32" to "let l = [a, 2]\n l[0].<use>to_u8()", "u32" to "let l = [a; 9]\n for i in l { i.<use>to_u8() }", "u32" to "let l = [a + 1 for i in 0..3]\n l[0].<use>to_u8()",
+            "u8" to "b\"abc\"[0].<use>to_u8()", "u64" to "'a'.<use>to_u8()",
+            "u32" to "pick(1, a).<use>to_u8()", "u32" to "pick<u32>(1, 2).<use>to_u8()", "u8" to "pair(a, 1u8).<use>to_u8()",
+        )) check(to8(type), "namespace a\nfn pick<T>(a: T, b: T) -> T {}\nfn pair<A, B>(a: A, b: B) -> B {}\nfn f(a: u32, o: Option<u32>) { $code }", library, others("to_u8"))
+        // Later code may give these another type
+        for (code in listOf("let b = 5\n b.<use>to_u8()", "let b = (5)\n b.<use>to_u8()", "let b = 5\n (b + 1).<use>to_u8()")) check(to8(), "namespace a\nfn f() { $code }", library, others("to_u8"))
+    }
+
+    fun testVectors() {
+        val simd = "namespace std\npub fn std.simd.f32x4.<def>sum(v: simd<f32, 4>) -> f32 {}\npub fn std.bool.sum(v: bool) {}"
+        check(simd, "namespace a\nfn f(v: simd<f32, 4>) { (v * v).<use>sum() }", others("sum"))
+        check("namespace std\npub fn std.bool.sum(v: bool) {}", "namespace a\nfn f(v: simd<f32, 4>) { (v < v).<use>sum() }", others("sum"))
+    }
+
+    /** `try f()` is a `Result` if there is one type of errors, and a `?` takes these first. */
+    fun testFailures() {
+        val may = "namespace a\nstruct Bad { <def>why: u8 }\nstruct P { why: u8 }\nfn may() -> P fails { Bad } {}\n"
+        val good = may.replace("<def>", "").replace("P { why", "P { <def>why")
+        check(library, may + "fn f() { if (try may()) is .Err(e) { e.<use>why } }", others("why"))
+        check(library, may + "fn f() { let r = try { may()? }\n if r is .Err(e) { e.<use>why } }", others("why"))
+        check(library, good + "fn f() { let r = try { let p = may()?\n g()\n p }\n if r is .Ok(p) { p.<use>why } }", others("why"))
+        check(library, good + "fn f() { let .Ok(p) = try may() else { return }\n p.<use>why }", others("why"))
+        check(library, good + "fn f() { let p = match (try may()) { .Ok(p) => p, .Err(_) => return }\n p.<use>why }", others("why"))
+        check(library, good + "fn f() { let p = try { may()? } catch { _ => return }\n p.<use>why }", others("why"))
+        check(library.replace("fn std.Vec.first", "fn std.Option.<def>why<T>(o: Option<T>) {}\npub fn std.Vec.first"), "namespace a\nstruct Bad {}\nfn may() -> Option<u8> fails { Bad } {}\nfn f() { may()?.<use>why() }", others("why"))
+    }
+
+    fun testTaggedTexts() {
+        val html = "namespace html\npub struct Html { <def>raw: u8 }\npub struct Maker {}\n@interpolator pub fn begin(holes: u64) -> Maker {}\npub fn Maker.finish(m: Maker) -> Html {}"
+        check(html, "namespace a\nfn f() { html\"<p>\".<use>raw }", others("raw"))
+        check(html, "namespace a\nfn f() { let h = html\"<p>\"\n h.<use>raw }", others("raw"))
+    }
+
+    /** The compiler makes it, so another type's function isn't meant. */
+    fun testClone() {
+        check("namespace a\nfn f(m: Missing) { m.<use>clone() }", "namespace b\nstruct Q {}\nfn Q.clone(q: Q) -> str {}".replace("Q.clone", "Q.cloned"))
+        check("namespace a\nstruct P { <def>x: u8 }\nfn f(p: P) { p.clone().<use>x }", others("x"))
+    }
+
+    /** The comma in `<K, V>` doesn't end an arm. */
+    fun testTypesInArms() {
+        check("namespace a\nfn f(<def>n: u8) { match n { 1 => g<u8, Vec<u8>>(<use>n), _ => 1 } }")
+        check("namespace a\nfn f(<def>n: u8) { match n { 1 => g<u8, u8>(n), _ => <use>n } }")
+        check("namespace a\nfn f(n: u8) { match n { 1 => n < 3, <def>k => <use>k } }")
+        check("namespace a\nfn f(n: u8) { match n { 1 => n < 3, (<def>k) => <use>k > (2) } }")
+    }
+
     /** What isn't here leads to nothing, and not to something else with its name. */
     fun testUnknown() {
         check("namespace a\nfn f() { <use>g() }", "namespace b\nfn g() {}")

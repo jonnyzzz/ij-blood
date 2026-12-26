@@ -27,6 +27,9 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 ## What must stay true
 
 - **The parser leaves types and expressions as flat runs** of names and brackets. So `Types` reads backwards from a `.`.
+- **`Types` finds a type or says nothing**, and doesn't guess. It gives no type to `let a = 5`, which later code may make a `u8`. It looks at no more than
+  `MAX_TRIED` operands or branches, since each may depend on others. An argument such as `.None` can't tell a type parameter, because its own type
+  comes from there. To check new rules, write the inferred types into Blood's packages, and let `blood check` read them.
 - **Resolving a name must not parse unrelated files.** Ask `DeclarationIndex` first, choose among its `Place`s, and only then get the element.
 - **Raise `DeclarationIndex.getVersion()` when what it stores changes**, which includes the parser and the order of `Kind`.
 - **No long search in one read action.** The window freezes as soon as something wants to write. `Implementations` asks the index for the name,
@@ -83,6 +86,10 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 - `quote`, `try`, `from`, `needs`, `fails` and `provide` are names in the head of an `if` or a `while`: `if at < from { .. }`.
 - The checker infers types in both directions with unification, and settles a method call only when its receiver's type is known. The language server
   only reads what a finished check found: its hover shows the signature of what is called, and never the type of a variable.
+- **Operators can't be overloaded**, so only numbers and `simd` have arithmetic, and both sides have one type, those of `<<` too. A comparison is a
+  `bool`, but for `simd` a vector of them. A number that nothing gives a type is a `u64`, or an `f64` if it has a `.` or an exponent.
+- **`try f()` is a `Result`** only if all errors in it are of one type. In `f()?`, the `?` takes the errors of `f` if it has any, and an `Option` stays one.
+- `html"<p>"` calls the `@interpolator` function `html.begin`, and then `finish` of what that returns.
 - `.clone()` and `.copy()` are built into the compiler and have no declaration, so nothing to go to.
 
 ## What the IDE does

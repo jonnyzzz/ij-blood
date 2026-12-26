@@ -50,7 +50,7 @@ class Place(val file: VirtualFile, val declaration: Declaration) {
 /** Where each file declares each name, by the name, by the whole path, and by the path of what has it. */
 class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
     override fun getName(): ID<String, List<Declaration>> = NAME
-    override fun getVersion(): Int = 3
+    override fun getVersion(): Int = 4
     override fun dependsOnFileContent(): Boolean = true
     override fun getInputFilter(): FileBasedIndex.InputFilter = DefaultFileTypeSpecificInputFilter(BloodFileType)
     override fun getKeyDescriptor(): KeyDescriptor<String> = EnumeratorStringDescriptor.INSTANCE

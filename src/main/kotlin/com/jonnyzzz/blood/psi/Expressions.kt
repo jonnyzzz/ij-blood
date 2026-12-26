@@ -174,7 +174,7 @@ object Expressions {
     private fun isClosure(block: PsiElement) = generateSequence(block.firstChild) { it.nextSibling }.take(100).any { it.elementType === BloodTokens.FAT_ARROW }
 
     /** Whether a statement starts at [part], as in the parser. */
-    private fun isStart(part: PsiElement): Boolean {
+    internal fun isStart(part: PsiElement): Boolean {
         val before = back(part) ?: return true
         when (before.elementType) {
             BloodTokens.LBRACE, BloodTokens.SEMICOLON, BloodTokens.FAT_ARROW -> return true
@@ -240,7 +240,7 @@ object Expressions {
     }
 
     /** The `>` of the type arguments that start at [open], or `null` if that is an operator, as in the compiler's `expr_type_args_follow`. */
-    private fun typesEnd(open: PsiElement): PsiElement? {
+    internal fun typesEnd(open: PsiElement): PsiElement? {
         var angles = 0
         for (part in generateSequence(open) { next(it) }.take(MAX_HEADER)) {
             when (part.elementType) {

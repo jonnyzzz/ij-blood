@@ -1,7 +1,11 @@
 package com.jonnyzzz.blood
 
+import com.intellij.codeInsight.template.impl.TemplateManagerImpl
 import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.ui.Messages
+import com.intellij.openapi.ui.TestDialogManager
 import com.intellij.openapi.util.TextRange
+import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.jonnyzzz.blood.features.IntroduceVariable
 import com.jonnyzzz.blood.psi.Expressions
@@ -121,6 +125,47 @@ class IntroduceVariableTest : BasePlatformTestCase() {
         myFixture.configureByText("a.blood", library + "fn f(p: P) {\n    inc(<selection>p.size() </selection>)\n}")
         IntroduceVariable().invoke(project, myFixture.editor, myFixture.file, null)
         assertEquals("fn f(p: P) {\n    let size = p.size()\n    inc(size)\n}", myFixture.editor.document.text.removePrefix(library).replace("size )", "size)"))
+    }
+
+    /** The name is put where `N` stands. */
+    private fun problemOf(name: String, code: String): String? {
+        val declared = code.indexOf('N')
+        val used = code.indexOf('N', declared + 1).takeIf { it >= 0 }?.let { it + name.length - 1 }
+        return IntroduceVariable.problem(myFixture.configureByText("a.blood", code.replace("N", name)), declared, used, name)
+    }
+
+    fun testTakenNames() {
+        val taken = { name: String -> "'$name' is taken, and code below would mean the new variable" }
+        assertEquals(taken("n"), problemOf("n", "fn f(n: u64) -> u64 { let N = 1u64\n N + n }"))
+        assertEquals(taken("n"), problemOf("n", "fn f(n: u64) -> str { let N = 1u64\n g(N)\n \"a \$n\" }"))
+        assertEquals(taken("inc"), problemOf("inc", "fn inc(n: u64) -> u64 { n }\nfn f() -> u64 { let N = 1u64\n inc(N) }"))
+        assertNull(problemOf("m", "fn f(n: u64) -> u64 { let N = 1u64\n N + n }"))
+        // Nothing below means the other one
+        assertNull(problemOf("n", "fn f(n: u64) -> u64 { let N = n\n N + 1 }"))
+        assertNull(problemOf("n", "fn f(p: P) -> u64 { let N = p.n\n N + p.n }"))
+        assertNull(problemOf("n", "fn f(p: P) -> u64 { let N = p.n\n { let n = 1\n n } }"))
+        for (name in listOf("if", "", "1a")) assertNotNull(name, problemOf(name, "fn f() { let N = 1\n g(N) }"))
+    }
+
+    /** Types [typed] over the suggested name, and answers the question about it. */
+    private fun rename(typed: String, answer: Int): Pair<String, String?> {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        myFixture.configureByText("a.blood", "fn f(n: u64) -> u64 {\n    <selection>1u64</selection> + n\n}")
+        var question: String? = null
+        TestDialogManager.setTestDialog({ question = it; answer }, testRootDisposable)
+        IntroduceVariable().invoke(project, myFixture.editor, myFixture.file, null)
+        myFixture.type(typed)
+        TemplateManagerImpl.getTemplateState(myFixture.editor)!!.gotoEnd(false)
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        val isAsking = TemplateManagerImpl.getTemplateState(myFixture.editor) != null
+        assertEquals(question != null && answer == Messages.NO, isAsking)
+        return myFixture.editor.document.text to question
+    }
+
+    fun testTypedName() {
+        assertEquals("fn f(n: u64) -> u64 {\n    let one = 1u64\n    one + n\n}" to null, rename("one", Messages.YES))
+        assertEquals("fn f(n: u64) -> u64 {\n    let n = 1u64\n    n + n\n}" to "'n' is taken, and code below would mean the new variable.", rename("n", Messages.YES))
+        assertEquals("fn f(n: u64) -> u64 {\n    let value = 1u64\n    value + n\n}" to "'n' is taken, and code below would mean the new variable.", rename("n", Messages.NO))
     }
 
     /** Code that isn't finished, and long code. */

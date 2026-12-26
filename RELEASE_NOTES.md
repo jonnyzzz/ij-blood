@@ -1,3 +1,18 @@
+# 1.149
+
+Go to Declaration, completion and usages know the types of more expressions.
+
+## New
+- **Types of expressions.** The plugin now knows what `(a + 1)`, `a < b`, `if a { b } else { c }`, `match`, `[a, b]`, `(a, b)`, `try f()`, `b"text"`
+  and `html"<p>"` are, and the variables of `for i in 0..n`. So `(len - 1).to_u32()` leads to `std.u32` or `std.u64`, as it should, and not to
+  a type of some package with a function of the same name.
+- **Functions of vectors**, such as `to_array` for a `simd<f32, 4>`.
+- **Introduce Variable asks before it takes a name that is in use**, since code below would then mean the new variable.
+
+## Fixed
+- In a `match` arm such as `1 => f<A, B>(n)`, the comma ended the arm, and `n` was seen as a new variable.
+- `f()?` lost its `Option` if `f` may also fail. There, the `?` is only for the error.
+
 # 1.148
 
 Introduce Variable, and fixes for missing effects and errors.

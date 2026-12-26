@@ -13,15 +13,25 @@ import com.jonnyzzz.blood.BloodWords
  * @property mention the last name of its path, or its declaration, or nothing for a slice, a tuple or a text
  * @property arguments where each of its type arguments starts
  * @property known what the type parameters in [arguments] stand for
+ * @property inferred finds the type arguments of a value whose type isn't written anywhere, such as `[1u8, 2]`
  */
-class BloodType(val name: String, val mention: PsiElement?, val arguments: List<PsiElement> = emptyList(), internal val known: Map<PsiElement, BloodType> = emptyMap()) {
+class BloodType(
+    val name: String,
+    val mention: PsiElement?,
+    val arguments: List<PsiElement> = emptyList(),
+    internal val known: Map<PsiElement, BloodType> = emptyMap(),
+    private val inferred: ((Int) -> BloodType?)? = null,
+) {
+    internal val isGeneric get() = arguments.isNotEmpty() || inferred != null
+
     /** The `u8` of `Vec<u8>`, or the one at [index] of `(A, B)`. */
-    fun argument(index: Int = 0): BloodType? = Types.at(arguments.getOrNull(index), known)
+    fun argument(index: Int = 0): BloodType? = if (inferred != null) inferred.invoke(index) else Types.at(arguments.getOrNull(index), known)
 
     companion object {
         const val SLICE = "[]"
         const val TEXT = "str"
         const val TUPLE = "()"
+        const val BOOL = "bool"
     }
 }
 
@@ -29,6 +39,12 @@ class BloodType(val name: String, val mention: PsiElement?, val arguments: List<
 object Types {
     private const val MAX_DEPTH = 12
     private const val MAX_LISTS = 5
+
+    /** Nobody writes a longer expression, but a generator may. */
+    private const val MAX_PARTS = 2000
+
+    /** Of the operands of a sum, or the branches of an `if`, which have the same type. More would take too long where none is known. */
+    private const val MAX_TRIED = 2
 
     // Types in the code
 
@@ -107,6 +123,7 @@ object Types {
         BloodType.TEXT -> listOf("std.text", "std.str")
         BloodType.SLICE -> if (type.argument()?.name == "u8") listOf("std.bytes", "std.slice") else listOf("std.slice")
         "buf" -> listOf("std.buf")
+        "simd" -> type.argument()?.let { lane -> listOf("std.simd.${lane.name}x${type.arguments.getOrNull(1)?.text}", "std.simd") }.orEmpty()
         in BloodWords.PRIMITIVES -> if (type.name[0] == 'f') listOf("std.${type.name}", "std.math", "std.num") else listOf("std.${type.name}", "std.num", "std.bits")
         else -> emptyList()
     }
@@ -119,21 +136,22 @@ object Types {
         val before = back(last)
         return when (last.elementType) {
             BloodElements.REFERENCE -> targets(last).singleOrNull()?.let { ofDeclaration(it, receiver(last, depth), depth) }
-            BloodElements.STRING_LITERAL -> BloodType(BloodType.TEXT, null)
-            BloodTokens.STRING -> if (last.text.startsWith("r")) BloodType(BloodType.TEXT, null) else null
+            BloodElements.STRING_LITERAL -> if (before is ReferenceElement && last.prevSibling === before) ofTagged(before, depth) else BloodType(BloodType.TEXT, null)
+            BloodTokens.STRING -> if (last.text.startsWith("r")) BloodType(BloodType.TEXT, null) else if (last.text.startsWith("b")) BloodType(BloodType.SLICE, null) { BloodType("u8", null) } else null
+            BloodTokens.CHAR -> number(last)
             BloodTokens.KEYWORD -> when (last.text) {
                 "self" -> own(last)
-                "true", "false" -> BloodType("bool", null)
+                "true", "false" -> BloodType(BloodType.BOOL, null)
                 else -> null
             }
             // The value of an option, or else of what may fail
-            BloodTokens.QUESTION -> of(before, depth + 1)?.let { if (it.name == "Option") it.argument() else it }
+            BloodTokens.QUESTION -> of(before, depth + 1)?.let { if (it.name == "Option" && !mayFail(before!!)) it.argument() else it }
             BloodTokens.NUMBER -> if (before.elementType === BloodTokens.DOT) {
                 val index = last.text.toIntOrNull() ?: return null
                 of(back(before), depth + 1)?.takeIf { it.name == BloodType.TUPLE }?.argument(index)
-            } else BloodWords.PRIMITIVES.firstOrNull { it != "str" && last.text.endsWith(it) }?.let { BloodType(it, null) }
+            } else suffix(last)?.let { BloodType(it, null) } ?: number(last)
             BloodElements.BLOCK -> when (last.firstChild.elementType) {
-                BloodTokens.LBRACKET -> if (!isOperand(before) || last.prevSibling !== before) null
+                BloodTokens.LBRACKET -> if (!isOperand(before) || last.prevSibling !== before) ofList(last, depth)
                 // `a[1..]` is a slice of the same
                 else if (generateSequence(last.firstChild) { it.nextSibling }.any { it.elementType === BloodTokens.OPERATOR && it.text.startsWith("..") }) of(before, depth + 1)
                 else of(before, depth + 1)?.let(::item)
@@ -145,8 +163,8 @@ object Types {
                     val callee = callee(last)
                     if (callee != null) ofCall(callee, depth) else if (isOperand(before) && last.prevSibling === before) null else {
                         // `(a)`
-                        val inner = parts(next(last.firstChild))
-                        if (inner.size == 1) ofExpression(inner[0], depth + 1) else null
+                        val inner = values(last)
+                        if (inner.size > 1) BloodType(BloodType.TUPLE, null) { ofExpression(inner.getOrNull(it), depth + 1) } else ofExpression(inner.firstOrNull(), depth + 1, true)
                     }
                 }
             }
@@ -155,6 +173,7 @@ object Types {
     }
 
     private fun isOperand(element: PsiElement?) = element is ReferenceElement || element.elementType === BloodElements.BLOCK || element.elementType === BloodTokens.QUESTION ||
+        element.elementType === BloodTokens.STRING || element.elementType === BloodElements.STRING_LITERAL ||
         element.elementType === BloodTokens.GT || element.elementType === BloodTokens.GT_GT || element.elementType === BloodTokens.KEYWORD && element?.text == "self"
 
     /** The `f` of `f(..)`, `f<u8>(..)`, `f { x => .. }` or `f(..) { x => .. }`, given its brackets. */
@@ -184,10 +203,10 @@ object Types {
 
     private fun ofCall(callee: ReferenceElement, depth: Int): BloodType? {
         // The compiler has it for each type
-        if (callee.text == "clone") receiver(callee, depth)?.let { return it }
+        if (callee.text == "clone" && back(callee).elementType === BloodTokens.DOT && !BloodScope.isLeading(back(callee)!!)) receiver(callee, depth).let { type -> if (type != null || targets(back(back(callee))).none { it.kind.isType || it.kind == Kind.NAMESPACE }) return type }
         val target = targets(callee).singleOrNull() ?: return null
         return when (target.kind) {
-            Kind.FUNCTION -> at(result(target), known(target, callee, depth))
+            Kind.FUNCTION -> at(result(target), known(target, callee, depth))?.takeIf { type -> targets(type.mention).none { it.kind == Kind.TYPE_PARAMETER && it.parent === target } }
             Kind.STRUCT, Kind.VARIANT -> ofConstructor(callee)
             else -> null
         }
@@ -209,7 +228,15 @@ object Types {
         val given = if (sign.elementType === BloodTokens.LT) parts(next(sign)) else emptyList()
         val known = HashMap<PsiElement, BloodType>()
         given.zip(parameters).forEach { (type, parameter) -> at(type)?.let { known[parameter] = it } }
-        val receiver = receiver(callee, depth) ?: return known
+        val receiver = receiver(callee, depth)
+        if (receiver == null) {
+            // `max(a, 1)`
+            val values = brackets(callee)?.let(::values) ?: return known
+            parameterTypes(function).zip(values).groupBy({ targets(it.first).firstOrNull() }, { it.second }).forEach { (parameter, given) ->
+                if (parameter != null && parameter in parameters && parameter !in known) given.asSequence().filter { isIndependent(it) && !isPlain(expression(it), depth) }.take(MAX_TRIED).firstNotNullOfOrNull { ofExpression(it, depth + 1) }?.let { known[parameter] = it }
+            }
+            return known
+        }
         val expected = at(parameterTypes(function).firstOrNull()) ?: return known
         targets(expected.mention).firstOrNull()?.takeIf { it in parameters }?.let { known[it] = receiver }
         expected.arguments.forEachIndexed { index, argument ->
@@ -235,7 +262,7 @@ object Types {
 
     /** What the type parameters of the type with this [member] stand for in the type [owner]. */
     private fun arguments(member: PsiElement, owner: BloodType?): Map<PsiElement, BloodType> {
-        if (owner == null || owner.arguments.isEmpty()) return emptyMap()
+        if (owner == null || !owner.isGeneric) return emptyMap()
         val type = generateSequence(member.parent) { it.parent }.firstOrNull { it is NamedElement && it.kind.isType || it is BloodFile } as? NamedElement ?: return emptyMap()
         val parameters = type.children.filter { it is NamedElement && it.kind == Kind.TYPE_PARAMETER }
         return parameters.withIndex().mapNotNull { (index, parameter) -> owner.argument(index)?.let { parameter to it } }.toMap()
@@ -264,7 +291,7 @@ object Types {
             before.elementType === BloodTokens.KEYWORD && before?.text == "is" -> of(back(before), depth + 1)
             owner.elementType === BloodElements.LET && sign.elementType === BloodTokens.EQ -> ofExpression(next(sign), depth + 1)
             (owner.elementType === BloodElements.LET || owner.elementType === BloodElements.COMPREHENSION) && sign.elementType === BloodTokens.KEYWORD && sign?.text == "in" ->
-                ofExpression(next(sign), depth + 1)?.let(::item)
+                ofBounds(next(sign), depth + 1) ?: ofExpression(next(sign), depth + 1)?.let(::item)
             // `match a { b => .. }`
             owner.elementType === BloodElements.ARM -> of(back(owner.parent), depth + 1)
             owner.elementType === BloodElements.BLOCK -> closureParameter(owner, pattern, depth)
@@ -281,27 +308,186 @@ object Types {
         return at(parts(next(pipe)).getOrNull(index), known(function, callee, depth))
     }
 
-    /** The type of the expression that starts with [first], unless an operator makes it something else. */
-    private fun ofExpression(first: PsiElement?, depth: Int): BloodType? {
-        var last: PsiElement? = null
-        for (part in generateSequence(first) { next(it) }) {
-            val type = part.elementType
-            if (type === BloodTokens.SEMICOLON || type === BloodTokens.COMMA || type in CLOSERS) break
-            if (type === BloodTokens.KEYWORD) {
-                if (part.text == "else" || part.text == "catch" || part.text == "if") break
-                if (part.text !in VALUE_WORDS) return null
-            }
-            if (type === BloodTokens.OPERATOR) {
-                if (part.text == "??") return of(last, depth + 1)?.let { if (it.name == "Option") it.argument() else it }
-                return null
-            }
-            if (type === BloodTokens.EQ || type === BloodElements.CONTROL || type === BloodTokens.PIPE) return null
-            last = part
+    // Types of expressions with operators. Only numbers have arithmetic, and both sides of it are of one type.
+
+    /**
+     * The type of the expression that starts with [first]. A plain number may still get its type from later code, unless [isSettled], as in
+     * `(1 + 2).to_u8()`.
+     */
+    private fun ofExpression(first: PsiElement?, depth: Int, isSettled: Boolean = false): BloodType? {
+        if (first == null || depth > MAX_DEPTH) return null
+        if (first.elementType === BloodElements.CONTROL) return ofBranches(branches(first), depth)
+        val parts = expression(first)
+        if (first.elementType === BloodTokens.KEYWORD && first.text == "match") {
+            val arms = parts.last().takeIf { it.elementType === BloodElements.BLOCK && it.children.firstOrNull().elementType === BloodElements.ARM } ?: return null
+            return ofBranches(arms.children.asSequence().map { arm -> generateSequence(arm.firstChild) { it.nextSibling }.firstOrNull { it.elementType === BloodTokens.FAT_ARROW }?.let(::next)?.let(::inBlock) }, depth)
         }
-        return of(last, depth + 1)
+        if (parts.size == 1 && isCode(first)) return ofExpression(inBlock(first), depth + 1)
+        return if (isPlain(parts, depth)) numberIn(parts).takeIf { isSettled } else ofParts(parts, depth)
     }
 
-    private val VALUE_WORDS = setOf("move", "mut", "self", "Self", "true", "false", "view")
+    private fun ofParts(parts: List<PsiElement>, depth: Int): BloodType? {
+        if (parts.isEmpty() || depth > MAX_DEPTH) return null
+        val signs = parts.indices.filter { parts[it].elementType in SIGNS }
+        // A closure
+        if (parts[0].elementType === BloodTokens.PIPE || parts[0].text == "||") return null
+        val binary = signs.filter { it > 0 && !isPrefixed(parts[it - 1]) }
+        binary.firstOrNull { parts[it].text == "??" }?.let { sign ->
+            val left = ofParts(parts.subList(0, sign), depth + 1)
+            return (if (left?.name == "Option") left.argument() else left) ?: parts.subList(sign + 1, parts.size).takeIf { !isPlain(it, depth) }?.let { ofParts(it, depth + 1) }
+        }
+        if (binary.any { parts[it].text !in ARITHMETIC && parts[it].text !in COMPARISONS }) return null
+        if (parts.any { it.elementType === BloodTokens.KEYWORD && it.text == "is" } || binary.any { parts[it].text.let { sign -> sign == "&&" || sign == "||" } }) return BloodType(BloodType.BOOL, null)
+        val comparison = binary.firstOrNull { parts[it].text in COMPARISONS }
+        // There, each of the lanes is compared
+        if (comparison != null) return if (ofParts(parts.subList(0, comparison), depth + 1)?.name == "simd") null else BloodType(BloodType.BOOL, null)
+        if (binary.isEmpty()) return ofOperand(parts, depth)
+        return (listOf(-1) + binary + parts.size).zipWithNext { from, to -> parts.subList(from + 1, to) }.asSequence().filter { !isPlain(it, depth) }.take(MAX_TRIED).firstNotNullOfOrNull { ofOperand(it, depth) }
+    }
+
+    /** The type of `-a.b(c)?`, which has no other operators than those in front. */
+    private fun ofOperand(parts: List<PsiElement>, depth: Int): BloodType? {
+        val value = parts.dropWhile { it.elementType === BloodTokens.OPERATOR }
+        if (value.isEmpty()) return null
+        // Of a vector, it is another vector
+        if (parts[0].text == "!") return ofOperand(parts.drop(1), depth + 1)?.let { if (it.name == "simd") it else BloodType(BloodType.BOOL, null) }
+        val isTried = value[0].elementType === BloodTokens.KEYWORD && value[0].text == "try"
+        if (value.drop(if (isTried) 1 else 0).any { it.elementType === BloodTokens.KEYWORD && it.text !in VALUE_WORDS }) return null
+        if (isTried && value.size == 2 && isCode(value[1])) {
+            val first = inBlock(value[1])
+            // `try { .. } catch { .. }`
+            if (next(value[1]).let { it.elementType === BloodTokens.KEYWORD && it?.text == "catch" }) return ofExpression(first, depth + 1)
+            // All errors in it have to be of one type
+            val question = generateSequence(next(value[1].firstChild)) { next(it) }.take(MAX_PARTS)
+                .flatMap { if (it.elementType === BloodElements.LET) generateSequence(it.firstChild) { part -> next(part) }.take(MAX_PARTS) else sequenceOf(it) }.firstOrNull { it.elementType === BloodTokens.QUESTION && mayFail(back(it)!!) } ?: return null
+            return result(errorOf(back(question)!!) ?: return null) { ofExpression(first, depth + 1) }
+        }
+        return if (isTried) ofTried(value.last(), depth + 1) else of(value.last(), depth + 1)
+    }
+
+    /** The type of `html"<p>"`, for which the compiler calls `html.begin(..)` and then `finish` of what that returns. */
+    private fun ofTagged(tag: ReferenceElement, depth: Int): BloodType? {
+        val path = BloodScope.pathTo(tag) ?: return null
+        val begin = BloodScope.byPath(path.map { plainName(it.text) } + "begin", tag).singleOrNull { it.kind == Kind.FUNCTION } ?: return null
+        val finish = at(result(begin))?.let { BloodScope.member(it, "finish", tag, depth) }?.singleOrNull() ?: return null
+        return at(result(finish))
+    }
+
+    /** Whether a `?` behind the [call] is for its errors, and leaves an option as it is. */
+    private fun mayFail(call: PsiElement): Boolean = call.elementType === BloodElements.BLOCK && callee(call)?.let(::targets)?.singleOrNull()?.let { it.kind == Kind.FUNCTION && errorBlock(it) != null } == true
+
+    /** `try f()` is a `Result`, if `f` fails with one type of errors. */
+    private fun ofTried(call: PsiElement, depth: Int): BloodType? = if (mayFail(call)) errorOf(call)?.let { error -> result(error) { of(call, depth) } } else null
+
+    private fun errorOf(call: PsiElement): BloodType? = callee(call)?.let(::targets)?.singleOrNull()?.let(::errors)?.singleOrNull()
+
+    private fun result(error: BloodType, value: () -> BloodType?): BloodType? {
+        val result = BloodScope.byPath(listOf("std", "Result"), error.mention ?: return null).singleOrNull() ?: return null
+        return BloodType("Result", result) { if (it == 0) value() else error }
+    }
+
+    /** `[a, b]`, `[a; 3]` and `[a for b in c]`. */
+    private fun ofList(brackets: PsiElement, depth: Int): BloodType? {
+        val first = next(brackets.firstChild)?.takeIf { it.elementType !== BloodTokens.RBRACKET } ?: return null
+        val isMade = brackets.children.any { it.elementType === BloodElements.COMPREHENSION }
+        val list = if (isMade) BloodScope.byPath(listOf("std", "Vec"), brackets).singleOrNull() ?: return null else null
+        return BloodType(if (isMade) "Vec" else BloodType.SLICE, list) { if (it == 0) ofExpression(first, depth + 1) else null }
+    }
+
+    /** The type of the numbers in `a..b`, or nothing if that is no range. */
+    private fun ofBounds(first: PsiElement?, depth: Int): BloodType? {
+        val parts = expression(first ?: return null)
+        val sign = parts.indexOfFirst { it.elementType === BloodTokens.OPERATOR && it.text.let { sign -> sign == ".." || sign == "..=" } }
+        if (sign < 0) return null
+        val bounds = listOf(parts.subList(0, sign), parts.subList(sign + 1, parts.size)).filter { !isPlain(it, depth) }
+        return if (bounds.isEmpty()) numberIn(parts) else bounds.firstNotNullOfOrNull { ofParts(it, depth + 1) }
+    }
+
+    private fun ofBranches(values: Sequence<PsiElement?>, depth: Int): BloodType? = values.filterNotNull().take(MAX_TRIED).firstNotNullOfOrNull { ofExpression(it, depth + 1) }
+
+    /** Where the values of `if a { b } else { c }` start. */
+    private fun branches(control: PsiElement): Sequence<PsiElement?> = sequence {
+        var branch: PsiElement? = control
+        while (branch.elementType === BloodElements.CONTROL && branch!!.firstChild.text == "if") {
+            val word = next(branch).takeIf { it.elementType === BloodTokens.KEYWORD && it?.text == "else" } ?: return@sequence
+            yield(inBlock(branch.lastChild))
+            branch = next(word)
+        }
+        if (branch != null && isCode(branch)) yield(inBlock(branch))
+    }
+
+    /** Where the value of the block [code] starts, or just [code] if it is something else. */
+    private fun inBlock(code: PsiElement): PsiElement? = if (!isCode(code)) code else
+        generateSequence(back(code.lastChild)) { back(it) }.take(MAX_PARTS).firstOrNull { it.elementType === BloodTokens.SEMICOLON || Expressions.isStart(it) }?.takeIf { it.elementType !== BloodTokens.SEMICOLON && it !== code.firstChild }
+
+    private fun isCode(block: PsiElement) = block.elementType === BloodElements.BLOCK && block.firstChild.elementType === BloodTokens.LBRACE && !isClosure(block)
+
+    /** The parts of the expression that starts with [first]. */
+    private fun expression(first: PsiElement): List<PsiElement> {
+        val parts = ArrayList<PsiElement>()
+        var part: PsiElement? = first
+        while (part != null && parts.size < MAX_PARTS) {
+            val type = part.elementType
+            if (type === BloodTokens.SEMICOLON || type === BloodTokens.COMMA || type in CLOSERS || type === BloodElements.COMPREHENSION) break
+            if (type === BloodTokens.KEYWORD && part.text in ENDS) break
+            // `f<A, B>(..)` has no comparison
+            val end = if (type === BloodTokens.LT) Expressions.typesEnd(part) else null
+            if (end == null) parts.add(part)
+            part = next(end ?: part)
+        }
+        return parts
+    }
+
+    /** Whether the value that starts at [first] has its type without the call it is given to. That of `.None` comes from the parameter. */
+    private fun isIndependent(first: PsiElement) = first.elementType !== BloodTokens.DOT && first.elementType !== BloodElements.BLOCK && first.elementType !== BloodElements.CONTROL &&
+        !(first.elementType === BloodTokens.KEYWORD && first.text == "match") && next(first).elementType !== BloodTokens.COLON
+
+    /** The `(..)` behind [callee], maybe with type arguments between them. */
+    private fun brackets(callee: PsiElement): PsiElement? {
+        val sign = next(callee)
+        return (if (sign.elementType === BloodTokens.LT) Expressions.typesEnd(sign!!)?.let(::next) else sign)?.takeIf { it.elementType === BloodElements.BLOCK && it.firstChild.elementType === BloodTokens.LPAREN }
+    }
+
+    /** What the parts of the values in [brackets] start with. */
+    private fun values(brackets: PsiElement): List<PsiElement> {
+        val values = ArrayList<PsiElement>()
+        var part = next(brackets.firstChild)
+        var isStart = true
+        while (part != null && part.elementType !in CLOSERS) {
+            if (isStart) values.add(part)
+            isStart = part.elementType === BloodTokens.COMMA
+            part = next(if (part.elementType === BloodTokens.LT) Expressions.typesEnd(part) ?: part else part)
+        }
+        return values
+    }
+
+    /** Whether an operator behind [part] belongs to the value behind it, as in `a * -b`. */
+    private fun isPrefixed(part: PsiElement) = part.elementType in SIGNS || part.elementType === BloodTokens.KEYWORD && part.text !in VALUES
+
+    /** Whether [parts] are only numbers without a type, as in `2 * (3 + 1)`. */
+    private fun isPlain(parts: List<PsiElement>, depth: Int): Boolean = depth <= MAX_DEPTH && parts.withIndex().all { (index, part) ->
+        when (part.elementType) {
+            BloodTokens.NUMBER -> parts.getOrNull(index - 1).elementType !== BloodTokens.DOT && suffix(part) == null
+            BloodTokens.CHAR -> true
+            BloodElements.BLOCK -> part.firstChild.elementType === BloodTokens.LPAREN && (index == 0 || isPrefixed(parts[index - 1])) && values(part).singleOrNull().let { it != null && isPlain(expression(it), depth + 1) }
+            else -> part.elementType in SIGNS && part.text in ARITHMETIC
+        }
+    }
+
+    private fun suffix(number: PsiElement): String? = BloodWords.PRIMITIVES.firstOrNull { it != "str" && number.text.endsWith(it) }
+
+    /** What Blood takes a number for that nothing else gives a type. */
+    private fun number(number: PsiElement) = BloodType(if (number.elementType === BloodTokens.NUMBER && !number.text.startsWith("0x") && number.text.any { it == '.' || it == 'e' || it == 'E' }) "f64" else "u64", null)
+
+    private fun numberIn(parts: List<PsiElement>): BloodType? =
+        generateSequence(parts) { all -> all.firstOrNull { it.elementType === BloodElements.BLOCK }?.let(::values)?.singleOrNull()?.let(::expression) }.take(MAX_DEPTH).firstNotNullOfOrNull { all -> all.firstOrNull { it.elementType === BloodTokens.NUMBER || it.elementType === BloodTokens.CHAR } }?.let(::number)
+
+    private val ENDS = setOf("else", "catch", "if")
+    private val VALUES = setOf("self", "Self", "true", "false")
+    private val VALUE_WORDS = VALUES + setOf("move", "mut", "view")
+    private val SIGNS = setOf(BloodTokens.OPERATOR, BloodTokens.LT, BloodTokens.GT, BloodTokens.GT_GT, BloodTokens.PIPE, BloodTokens.EQ)
+    private val COMPARISONS = setOf("==", "!=", "<", "<=", ">", ">=", "&&", "||")
+    private val ARITHMETIC = setOf("|", "^", "&", "<<", ">>", "+", "-", "*", "/", "%", "~")
 
     /** The type of [variable] in [pattern], such as `.Some((a, _))`, that is matched with a [type]. */
     private fun inPattern(pattern: PsiElement, variable: PsiElement, type: BloodType): BloodType? {
@@ -381,10 +567,12 @@ object Types {
 
     /** The types in the `fails { .. }` of [function]. */
     private fun errors(function: PsiElement): List<BloodType> {
-        val word = generateSequence(function.firstChild) { it.nextSibling }.firstOrNull { it.elementType === BloodTokens.KEYWORD && it.text == "fails" }
-        val block = next(word)?.takeIf { it.elementType === BloodElements.BLOCK } ?: return emptyList()
+        val block = errorBlock(function) ?: return emptyList()
         return parts(next(block.firstChild)).mapNotNull { at(it) }
     }
+
+    private fun errorBlock(function: PsiElement): PsiElement? =
+        next(generateSequence(function.firstChild) { it.nextSibling }.firstOrNull { it.elementType === BloodTokens.KEYWORD && it.text == "fails" })?.takeIf { it.elementType === BloodElements.BLOCK }
 
     private val COMPARING = setOf("==", "!=", "??")
 
