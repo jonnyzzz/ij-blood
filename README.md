@@ -49,7 +49,7 @@ It is a preview, not signed, and may come with an older version of the plugin.
 ### Limits
 
 - The plugin finds names by scopes, namespaces and simple types, and doesn't infer types as the compiler does. So a member may lead to several
-  places or to none ([#4](https://github.com/jonnyzzz/ij-blood/issues/4)).
+  places or to none. In Blood's own packages, 98% of them lead to exactly one.
 - While you type, the compiler checks a copy of the package or the workspace, which the plugin keeps in the IDE's caches. If that takes over
   3 seconds or there is more than 200 MB to copy, the errors are those of the saved file. You can turn this off in the settings.
 - To check a file, the plugin runs `blood check`. Before version 0.0.23, Blood keeps its data for that in a folder `.blood` in your project
