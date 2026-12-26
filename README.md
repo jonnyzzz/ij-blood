@@ -33,7 +33,7 @@ It is a preview, not signed, and may come with an older version of the plugin.
 - Rename for a function of a trait or a service together with all that implement it, and a warning if the new name is taken or would mean something else
 - Completion of names and keywords, and behind a `.` of what the value, the type or the namespace has
 - The standard library of the Blood that you have installed, to navigate to, complete and read
-- The compiler's errors in the editor, each time a file is opened or saved
+- The compiler's errors in the editor, while you type and each time a file is opened or saved
 - Icons in the gutter that run a `main` function, a test, or all tests of a file, and show which tests passed
 - The results of tests as a tree, which leads to the code and can rerun the failed ones
 - Links in the output that lead to the code
@@ -48,9 +48,11 @@ It is a preview, not signed, and may come with an older version of the plugin.
 
 - The plugin finds names by scopes, namespaces and simple types, and doesn't infer types as the compiler does. So a member may lead to several
   places or to none ([#4](https://github.com/jonnyzzz/ij-blood/issues/4)).
-- The compiler's errors are those of the saved file. While you type, the plugin itself reports only broken syntax ([#3](https://github.com/jonnyzzz/ij-blood/issues/3)).
-- To check a file, the plugin runs `blood check`, which keeps its data in a folder `.blood` next to `package.blood` ([#5](https://github.com/jonnyzzz/ij-blood/issues/5)). Add that to your
-  `.gitignore`. It runs only in projects that you trust, and you can turn it off in the settings.
+- While you type, the compiler checks a copy of the package or the workspace, which the plugin keeps in the IDE's caches. If that takes over
+  3 seconds or there is more than 200 MB to copy, the errors are those of the saved file. You can turn this off in the settings.
+- To check a file, the plugin runs `blood check`. Before version 0.0.23, Blood keeps its data for that in a folder `.blood` in your project
+  ([#5](https://github.com/jonnyzzz/ij-blood/issues/5)). Update Blood, or add the folder to your `.gitignore`. Checks run only in projects that
+  you trust, and you can turn them off in the settings.
 - Blood has no formatter yet, so there is no Reformat Code ([#1](https://github.com/jonnyzzz/ij-blood/issues/1)). There is no Introduce Variable either ([#6](https://github.com/jonnyzzz/ij-blood/issues/6)).
 - The results of tests appear when all of them have ended, since Blood reports none before that ([anomalyco/blood#5811](https://github.com/anomalyco/blood/issues/5811)).
 

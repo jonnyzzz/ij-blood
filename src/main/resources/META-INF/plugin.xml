@@ -16,8 +16,8 @@
 
     <change-notes><![CDATA[
     <ul>
-        <li>The results of tests are a tree, which leads to the code and can rerun the failed ones</li>
-        <li>Icons in the gutter show which tests passed, and run all tests of a file</li>
+        <li>The compiler's errors appear while you type, before the file is saved</li>
+        <li>The compiler's errors are shown in workspaces too</li>
     </ul>
     <p><a href="https://github.com/jonnyzzz/ij-blood/blob/main/RELEASE_NOTES.md">All release notes</a></p>
     ]]></change-notes>

@@ -12,6 +12,7 @@ import com.intellij.testFramework.fixtures.CodeInsightFixtureTestCase
 import com.intellij.testFramework.fixtures.impl.CodeInsightTestFixtureImpl
 import com.jonnyzzz.blood.tool.BloodSettings
 import com.jonnyzzz.blood.tool.Checks
+import com.jonnyzzz.blood.tool.Mirror
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -22,11 +23,14 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         // A check may end while the test waits for the highlighting, and then has it run again, as in the IDE
         (myFixture as CodeInsightTestFixtureImpl).canChangeDocumentDuringHighlighting(true)
         myFixture.addFileToProject("package.blood", "Package { name: \"p\" }")
+        // The tests of saved files count the checks
+        BloodSettings.instance.state.isCheckedWhileTyping = false
     }
 
     override fun tearDown() {
         try {
             BloodSettings.instance.state.command = null
+            BloodSettings.instance.state.isCheckedWhileTyping = true
         } catch (e: Throwable) {
             addSuppressedException(e)
         } finally {
@@ -84,6 +88,68 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         shown()
         FileDocumentManager.getInstance().saveAllDocuments()
         waitFor(listOf(error))
+    }
+
+    private fun replace(old: String, new: String) = WriteCommandAction.runWriteCommandAction(project) {
+        val document = myFixture.editor.document
+        document.setText(document.text.replace(old, new))
+    }
+
+    /** The file on the disk stays as it is, and so does its folder. */
+    fun testWhileTyping() {
+        if (SystemInfo.isWindows) return
+        BloodSettings.instance.state.isCheckedWhileTyping = true
+        stub("""pwd >> "$(dirname "$0")/folders"; grep -q 'a half' sub/a.blood && [ -e package.blood ] && printf '%s' '{"diagnostics":["$mismatch"]}'; exit 1""")
+        open()
+        waitFor(listOf(error))
+        replace("\"a half\"", "2")
+        waitFor(emptyList())
+        assertTrue(FileDocumentManager.getInstance().isFileModified(myFixture.file.virtualFile))
+        replace("= 2", "= \"a half\"")
+        waitFor(listOf(error))
+        assertTrue("a half" in Files.readString(Path.of(myFixture.tempDirPath, "sub/a.blood")))
+        val folders = Files.readAllLines(Path.of(myFixture.tempDirPath, "folders")).toSet()
+        assertEquals(2, folders.size)
+
+        // The compiler isn't asked about unfinished code, and what it said before stays
+        val before = Files.readAllLines(Path.of(myFixture.tempDirPath, "folders")).size
+        replace("}", "")
+        PlatformTestUtil.waitWithEventsDispatching("It didn't end", { !project.service<Checks>().isBusy }, 20)
+        assertTrue(error in shown())
+        assertEquals(before, Files.readAllLines(Path.of(myFixture.tempDirPath, "folders")).size)
+    }
+
+    /** In a workspace, Blood names files from its folder, also if it runs in that of a package. */
+    fun testWorkspace() {
+        if (SystemInfo.isWindows) return
+        myFixture.addFileToProject("workspace.blood", "Workspace { members: [\"lib/*\"] }")
+        myFixture.addFileToProject("lib/b/package.blood", "Package { name: \"b\" }")
+        stub("""[ -e sub/a.blood ] && printf '%s' '{"diagnostics":["${mismatch.replace("sub/a", "lib/b/sub/a")}"]}'; exit 1""")
+        val file = myFixture.addFileToProject("lib/b/sub/a.blood", "namespace b\nfn f() {\n    let half: u64 = \"a half\"\n}\n")
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        waitFor(listOf(error))
+        BloodSettings.instance.state.isCheckedWhileTyping = true
+        replace("namespace b", "\nnamespace b")
+        PlatformTestUtil.waitWithEventsDispatching("It didn't end", { !project.service<Checks>().isBusy }, 20)
+        // Line 3 is another one now
+        waitFor(listOf("{: type_mismatch: expected `u64`, found `str`"))
+    }
+
+    fun testMirror() {
+        val source = Files.createTempDirectory("source")
+        val folder = Files.createTempDirectory("mirror")
+        fun put(path: String, text: String) = source.resolve(path).also { Files.createDirectories(it.parent) }.let { Files.writeString(it, text) }
+        put("package.blood", "p"); put("sub/a.blood", "a"); put("b.blood", "b"); put(".blood/store", "no"); put(".git/config", "no")
+        val mirror = Mirror(source, folder)
+        fun files() = Files.walk(mirror.target).use { all -> all.filter { Files.isRegularFile(it) }.map { mirror.target.relativize(it).toString().replace('\\', '/') + "=" + Files.readString(it) }.sorted().toList() }
+        assertTrue(mirror.update(mapOf(Path.of("sub", "a.blood") to "typed")))
+        assertEquals(listOf("b.blood=b", "package.blood=p", "sub/a.blood=typed"), files())
+        // What was typed is dropped, one file is deleted, and one is changed
+        Files.delete(source.resolve("b.blood")); put("package.blood", "longer")
+        assertTrue(mirror.update(emptyMap()))
+        assertEquals(listOf("package.blood=longer", "sub/a.blood=a"), files())
+        assertFalse(Mirror(source, folder, maxFiles = 1).update(emptyMap()))
+        assertFalse(Mirror(source, folder, maxBytes = 3).update(emptyMap()))
     }
 
     fun testBrokenCommand() {

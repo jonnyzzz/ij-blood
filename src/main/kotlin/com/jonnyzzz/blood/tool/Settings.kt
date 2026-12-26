@@ -22,6 +22,7 @@ class BloodSettings : SimplePersistentStateComponent<BloodSettings.Options>(Opti
     class Options : BaseState() {
         var command by string("")
         var isCheckedOnSave by property(true)
+        var isCheckedWhileTyping by property(true)
         var showsLibrary by property(true)
     }
 
@@ -45,6 +46,10 @@ class BloodConfigurable : BoundConfigurable("Blood") {
         row {
             checkBox("Show the compiler's errors in saved files").bindSelected(options::isCheckedOnSave)
                 .comment("Runs <code>blood check</code> for the files that are open, in trusted projects.")
+        }
+        row {
+            checkBox("Also while typing, before the file is saved").bindSelected(options::isCheckedWhileTyping)
+                .comment("Runs <code>blood check</code> in a copy of the package or the workspace, in the caches of the IDE. Big ones are checked only when saved.")
         }
         row {
             checkBox("Show the standard library of the installed Blood").bindSelected(options::showsLibrary)

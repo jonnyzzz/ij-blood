@@ -13,6 +13,6 @@ Problems of the language or its compiler belong to [Blood](https://github.com/an
 
 ## What the plugin runs
 
-- It runs `blood` only in projects that you trust: `blood check` when a file is opened or saved, which you can turn off in the settings, `blood map`
+- It runs `blood` only in projects that you trust: `blood check` while you type and when a file is opened or saved, which you can turn off in the settings, `blood map`
   and `blood show` to read the standard library, and what you start yourself with the icons in the gutter.
 - `blood` itself may read, build and run the code of the project. Don't trust a project whose code you wouldn't run.

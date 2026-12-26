@@ -42,6 +42,9 @@ object Toolchain {
     fun root(file: VirtualFile): VirtualFile? =
         generateSequence(if (file.isDirectory) file else file.parent) { it.parent }.firstOrNull { it.findChild("package.blood") != null }
 
+    /** The folder of the workspace that [root] is in, if there is one. Blood's errors have paths from there. */
+    fun workspace(root: VirtualFile): VirtualFile? = generateSequence(root) { it.parent }.firstOrNull { it.findChild("workspace.blood") != null }
+
     /** The path of [file] from [root], which can't be taken for an option. */
     fun argument(file: VirtualFile, root: VirtualFile): String? = VfsUtilCore.getRelativePath(file, root)?.let { if (it.startsWith("-")) "./$it" else it }
 
