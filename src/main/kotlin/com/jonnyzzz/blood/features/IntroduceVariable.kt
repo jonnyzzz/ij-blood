@@ -1,10 +1,14 @@
 package com.jonnyzzz.blood.features
 
+import com.intellij.codeInsight.template.Template
 import com.intellij.codeInsight.template.TemplateBuilderImpl
+import com.intellij.codeInsight.template.TemplateEditingAdapter
+import com.intellij.codeInsight.template.TemplateManager
 import com.intellij.codeInsight.template.impl.ConstantNode
 import com.intellij.codeInsight.template.impl.TextExpression
 import com.intellij.lang.injection.InjectedLanguageManager
 import com.intellij.openapi.actionSystem.DataContext
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.Document
@@ -12,6 +16,7 @@ import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.ScrollType
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.util.ThrowableComputable
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiDocumentManager
@@ -29,12 +34,15 @@ import com.jonnyzzz.blood.BloodTokens
 import com.jonnyzzz.blood.BloodWords
 import com.jonnyzzz.blood.psi.Expression
 import com.jonnyzzz.blood.psi.Expressions
+import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
+import com.jonnyzzz.blood.psi.ReferenceElement
 import com.jonnyzzz.blood.psi.LetPlace
 import com.jonnyzzz.blood.psi.Types
 import com.jonnyzzz.blood.psi.back
 import com.jonnyzzz.blood.psi.next
 import com.jonnyzzz.blood.psi.plainName
+import com.jonnyzzz.blood.psi.targets
 
 private const val TITLE = "Introduce Variable"
 
@@ -102,19 +110,72 @@ class IntroduceVariable : RefactoringActionHandler {
         if (editor.document.getRangeGuard(place.start.textRange.startOffset, place.end.textRange.endOffset) != null) return refuse("This code can't be changed")
         WriteCommandAction.runWriteCommandAction(project, TITLE, null, {
             val (declared, used) = insert(editor.document, expression, place, names.first())
-            PsiDocumentManager.getInstance(project).commitDocument(editor.document)
             editor.selectionModel.removeSelection()
+            askName(project, editor, file, declared, used, names)
+        }, file)
+    }
+
+    /** Lets the user type another name in both places. */
+    private fun askName(project: Project, editor: Editor, file: PsiFile, declared: Int, used: Int?, names: List<String>) {
+        WriteCommandAction.runWriteCommandAction(project, TITLE, null, {
+            PsiDocumentManager.getInstance(project).commitDocument(editor.document)
             editor.caretModel.moveToOffset(declared)
             editor.scrollingModel.scrollToCaret(ScrollType.MAKE_VISIBLE)
             val variable = PsiTreeUtil.getParentOfType(file.findElementAt(declared), NamedElement::class.java, false)?.nameIdentifier ?: return@runWriteCommandAction
             val builder = TemplateBuilderImpl(file)
             builder.replaceElement(variable, "name", if (names.size > 1) ConstantNode(names.first()).withLookupStrings(names) else TextExpression(names.first()), true)
             used?.let(file::findElementAt)?.let { builder.replaceElement(it, "usage", "name", false) }
-            builder.run(editor, true)
+            val template = builder.buildInlineTemplate()
+            editor.caretModel.moveToOffset(file.textRange.startOffset)
+            TemplateManager.getInstance(project).startTemplate(editor, template, object : TemplateEditingAdapter() {
+                override fun templateFinished(template: Template, brokenOff: Boolean) = later()
+                override fun templateCancelled(template: Template?) = later()
+
+                // The IDE still changes the text at this moment
+                private fun later() = ApplicationManager.getApplication().invokeLater({ checkName(project, editor, file, declared, used, names) }, project.disposed)
+            })
         }, file)
     }
 
+    /** Asks what to do about a name that something else has already. */
+    private fun checkName(project: Project, editor: Editor, file: PsiFile, declared: Int, used: Int?, names: List<String>) {
+        if (editor.isDisposed || !file.isValid) return
+        PsiDocumentManager.getInstance(project).commitDocument(editor.document)
+        val suggested = names.first()
+        val text = editor.document.immutableCharSequence
+        val name = nameAt(text, declared)
+        // It may be undone already
+        if (name == suggested || declared < 4 || declared > text.length || text.subSequence(declared - 4, declared).toString() != "let ") return
+        val usedNow = used?.let { it + name.length - suggested.length }
+        if (usedNow != null && (usedNow !in declared..text.length || nameAt(text, usedNow) != name)) return
+        val problem = compute(project) { problem(file, declared, usedNow, name) } ?: return
+        if (Messages.showYesNoDialog(project, "$problem.", TITLE, "Keep $name", "Use $suggested", Messages.getWarningIcon()) == Messages.YES) return
+        WriteCommandAction.runWriteCommandAction(project, TITLE, null, {
+            usedNow?.let { editor.document.replaceString(it, it + name.length, suggested) }
+            editor.document.replaceString(declared, declared + name.length, suggested)
+        }, file)
+        askName(project, editor, file, declared, used, names)
+    }
+
     companion object {
+        private fun nameAt(text: CharSequence, offset: Int): String = if (offset > text.length) "" else
+            text.subSequence(offset, text.length).takeWhile { it.isLetterOrDigit() || it == '_' || it == '#' }.toString()
+
+        /** What is wrong with the [name] of the variable that is [declared] there, and [used] at one place. */
+        internal fun problem(file: PsiFile, declared: Int, used: Int?, name: String): String? {
+            val variable = PsiTreeUtil.getParentOfType(file.findElementAt(declared), NamedElement::class.java, false)
+            if (variable == null || variable.kind != Kind.BINDING || variable.textRange != TextRange.from(declared, name.length)) return if (name.isEmpty()) "The variable has no name" else "'$name' can't be the name of a variable"
+            val function = generateSequence<PsiElement>(variable) { it.parent }.first { it.parent is BloodFile }
+            for (mention in PsiTreeUtil.findChildrenOfType(function, ReferenceElement::class.java)) {
+                if (plainName(mention.text) != plainName(name) || back(mention).elementType === BloodTokens.DOT) continue
+                val isMeant = targets(mention).any { it === variable }
+                if (mention.textRange.startOffset == used) {
+                    if (!isMeant) return "There is another '$name' where the variable is used"
+                } else if (isMeant) return "'$name' is taken, and code below would mean the new variable"
+            }
+            return null
+        }
+
         /** Changes the text. Returns where the variable is declared, and where it is used if that isn't the whole statement. */
         internal fun insert(document: Document, expression: Expression, place: LetPlace, name: String): Pair<Int, Int?> {
             val text = document.immutableCharSequence

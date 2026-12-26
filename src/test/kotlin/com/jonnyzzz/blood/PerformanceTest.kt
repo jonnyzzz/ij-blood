@@ -193,6 +193,30 @@ class PerformanceTest : BasePlatformTestCase() {
         assertTrue("$time ms", time < 10_000)
     }
 
+    /** Each type depends on several others, and none is known. */
+    fun testUnknownTypes() {
+        fun last(line: (Int) -> String) = "fn f(a0: Missing, b0: Missing) {\n" + (1..3000).joinToString("\n", transform = line) + "\n a3000.x()\n (a3000 + b0).x()\n}"
+        for ((what, text) in listOf(
+            "sums" to last { "let a$it = a${it - 1} + a${it - 1} * a${it - 1}" },
+            "branches" to last { "let a$it = if c { a${it - 1} } else if d { a${it - 1} } else { a${it - 1} + 1 }" },
+            "arms" to last { "let a$it = match c { 1 => a${it - 1}, 2 => a${it - 1} ?? a${it - 1}, _ => 3 }" },
+            "arguments" to "fn m<T>(a: T, b: T) -> T {}\n" + last { "let a$it = m(m(a${it - 1}, a${it - 1}), m(a${it - 1}, b0))" },
+            "members" to last { "let a$it = (a${it - 1}.x() + a${it - 1}.y()).z()" },
+            "lists" to last { "let a$it = [(a${it - 1}, a${it - 1})][0].1" },
+            "a long sum" to "fn f(a: Missing) { let s = ${(1..15_000).joinToString(" + ") { "a.x()" }}\n s.x() }",
+            "deep brackets" to "fn f(a: Missing) { let s = ${"(".repeat(2000)}a + 1${")".repeat(2000)}\n s.x() }",
+            "a long block" to "fn f(a: Missing) { let s = if a { ${"a.x()\n".repeat(15_000)} a } else { 1 }\n s.x() }",
+        )) {
+            val file = myFixture.configureByText("a.blood", text)
+            // The second time, all would be in the IDE's cache
+            val start = System.nanoTime()
+            PsiTreeUtil.findChildrenOfType(file, ReferenceElement::class.java).forEach { targets(it) }
+            val time = (System.nanoTime() - start) / 1_000_000
+            println("$what: $time ms")
+            assertTrue("$what: $time ms", time < 5_000)
+        }
+    }
+
     fun testLongLineWithoutPlace() {
         val line = "a".repeat(200_000) + ".blood:x\n"
         val start = System.nanoTime()

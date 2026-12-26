@@ -101,4 +101,9 @@ class CompletionTest : BasePlatformTestCase() {
         myFixture.addFileToProject("other.blood", "namespace a\nstruct Item {}\nimpl Read for Item { fn go(x: Self) {} }")
         check("namespace b\nstruct Item { size: u8 }\nfn f(i: Item) { i.<caret> }", "size")
     }
+
+    fun testBehindExpressions() {
+        myFixture.addFileToProject("num.blood", "namespace std\npub fn std.u32.to_u8(x: u32) -> u8 {}\npub fn std.u32.popcount(x: u32) -> u32 {}\npub fn std.i64.to_i8(x: i64) -> i8 {}")
+        for (code in listOf("(a + 1).|", "for i in 0..a { i.| }", "let b = if a == 1 { a } else { 2 }\n b.|")) check("fn f(a: u32) { $code }", "to_u8", "popcount")
+    }
 }

@@ -635,14 +635,41 @@ class BloodParser : PsiParser {
                 if (at(T.LBRACE)) {
                     brackets(Inside.CODE)
                     // The next arm may follow with no comma, but so may the rest of `{ a }.b()`
-                    if (at(T.DOT) && continues() || at(T.QUESTION) || at(T.OPERATOR)) expression { at(T.COMMA) }
+                    if (at(T.DOT) && continues() || at(T.QUESTION) || at(T.OPERATOR)) armValue()
                 } else {
-                    expression { at(T.COMMA) }
+                    armValue()
                 }
             } else if (b.currentOffset == offset) {
                 code()
             }
             marker.done(E.ARM)
+        }
+
+        /** Reads up to the comma behind the value, which isn't one of those in `f<A, B>(..)`. */
+        private fun armValue() {
+            var commas = 0
+            expression {
+                if (commas == 0 && at(T.LT)) commas = commasInTypes()
+                at(T.COMMA) && commas-- <= 0
+            }
+        }
+
+        /** How many commas the type arguments have that start here, or none if this `<` compares. */
+        private fun commasInTypes(): Int {
+            var angles = 0
+            var commas = 0
+            for (i in 0 until MAX_AHEAD) {
+                when (b.lookAhead(i)) {
+                    T.LT -> angles++
+                    T.GT -> angles--
+                    T.GT_GT -> angles -= 2
+                    T.COMMA -> commas++
+                    T.IDENTIFIER, T.KEYWORD, T.DOT, T.NUMBER, T.LPAREN, T.RPAREN, T.LBRACKET, T.RBRACKET -> {}
+                    else -> return 0
+                }
+                if (angles <= 0) return if (angles == 0 && b.lookAhead(i + 1).let { it === T.LPAREN || it === T.DOT }) commas else 0
+            }
+            return 0
         }
 
         /** The `a, b =>` of `{ a, b => .. }`, if the braces around are those of a closure. */

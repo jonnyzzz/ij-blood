@@ -73,6 +73,7 @@ class SourcesResolveTest : BasePlatformTestCase() {
         println("Checked $number files in ${(System.nanoTime() - start) / 1_000_000} ms")
         for ((sort, count) in counts) println("Checked ${count[0]} of $sort: %.1f%% lead to a declaration, %.1f%% to only one".format(100.0 * count[1] / count[0], 100.0 * count[2] / count[0]))
         for ((sort, all) in missed) if (sort != "path") all.shuffled(java.util.Random(1)).take(25).forEach { println("MISSED $sort $it") }
+        counts.getValue("member").let { assertTrue("Only one: ${it.toList()}", 100.0 * it[2] / it[0] >= 97.0) }
         for ((sort, least) in LEAST) counts.getValue(sort).let { assertTrue("$sort: ${it.toList()}", 100.0 * it[1] / it[0] >= least) }
     }
 
@@ -80,6 +81,6 @@ class SourcesResolveTest : BasePlatformTestCase() {
 
     private companion object {
         /** The least share of names that has to resolve, in percent. */
-        val LEAST = mapOf("name" to 99.5, "label" to 97.0, "variant" to 99.0, "member" to 97.0)
+        val LEAST = mapOf("name" to 99.5, "label" to 97.0, "variant" to 99.0, "member" to 97.5)
     }
 }
