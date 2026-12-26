@@ -1,3 +1,15 @@
+# 1.148
+
+Introduce Variable.
+
+## New
+- **Introduce Variable** puts the selected expression, or one at the caret, into a `let` in front of its statement. If that would change when or
+  whether the code runs, such as behind `&&`, it says so and changes nothing.
+
+## Fixed
+- After `if at < from { .. }`, and the same with `quote` or `try` as a variable, code further down could be seen as part of the `if`.
+- In a closure with a written type, such as `|a: u8| -> Point { x }`, Rename took `x` for a field.
+
 # 1.147
 
 The compiler's errors while you type.

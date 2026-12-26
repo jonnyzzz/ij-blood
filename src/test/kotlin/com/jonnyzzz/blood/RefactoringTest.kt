@@ -43,6 +43,18 @@ class RefactoringTest : BasePlatformTestCase() {
         checkRename("const MA|X: u64 = 9\nfn f(x: u64) { g(x, if x >= MAX { MAX } else { x }); while x < MAX { MAX } }", "TOP", "const TOP: u64 = 9\nfn f(x: u64) { g(x, if x >= TOP { TOP } else { x }); while x < TOP { TOP } }")
     }
 
+    /** The braces are a body, and `x` isn't short for a field. */
+    fun testRenameReturned() {
+        checkRename("struct P { x: u8 }\nfn f(x|: P) -> P { x }", "y", "struct P { x: u8 }\nfn f(y: P) -> P { y }")
+        checkRename("struct P { x: u8 }\nfn f(x<caret>: P) { g(|a: u8| -> n.P { x }) }", "y", "struct P { x: u8 }\nfn f(y: P) { g(|a: u8| -> n.P { y }) }")
+    }
+
+    /** The `from` in the head is a name, and what follows is no part of it. */
+    fun testRenameAfterHead() = checkRename(
+        "fn f(at: u64, from: u64) {\n    let a = if at > from { at } else { from }\n    let b| = if a > 3 { a } else { 3 }\n    b\n}", "c",
+        "fn f(at: u64, from: u64) {\n    let a = if at > from { at } else { from }\n    let c = if a > 3 { a } else { 3 }\n    c\n}",
+    )
+
     /** From each of the places, all of them change, and nothing else does. */
     private fun checkTogether(code: String) {
         val after = code.replace("|", "").replace("go!", "run").replace("!", "")

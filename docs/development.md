@@ -74,6 +74,13 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
   shared with a package outside of it.
 - **Before 0.0.22, `blood run` refused a `main` that isn't the package's `entry`**, with "unsupported generics"
   ([#28](https://github.com/jonnyzzz/ij-blood/issues/28)). That was Blood's bug, not the plugin's.
+- `let a = b` needs no type, except for `.None` and `.Some(1)`, lists, `3 == 3`, characters, and calls such as `Json.read(..)` that return `Self`.
+  A plain number is fine if a later use gives it a type, which the bounds of a range and the items of a tuple don't.
+- A variable for a field, `let r = d.raw`, is a view. What borrows from it can't be returned.
+- `quote`, `try`, `from`, `needs`, `fails` and `provide` are names in the head of an `if` or a `while`: `if at < from { .. }`.
+- The checker infers types in both directions with unification, and settles a method call only when its receiver's type is known. The language server
+  only reads what a finished check found: its hover shows the signature of what is called, and never the type of a variable.
+- `.clone()` and `.copy()` are built into the compiler and have no declaration, so nothing to go to.
 
 ## What the IDE does
 
@@ -93,6 +100,7 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | Typing, colors, structure, documentation, folding | `EditorTest` |
 | Completion | `CompletionTest` |
 | Rename and Safe Delete | `RefactoringTest` |
+| Introduce Variable | `IntroduceVariableTest` |
 | The compiler's errors, with a script in place of `blood` | `CheckTest` |
 | Run icons, links, and reading what `blood` prints | `ToolTest` |
 | The tree of tests, with a script in place of `blood` | `TestTreeTest` |
@@ -111,6 +119,7 @@ The same test passes with the 6,135 files of Blood 0.0.23.
 
 No test runs the real `blood`: the screenshot tool does. After a change to resolving or to Rename, it is worth it to rename some hundred random
 declarations in packages of a copy of Blood, and to run `blood check` on each result. That found most of Rename's bugs, which no other test had.
+For Introduce Variable, one random expression in each function of a dozen packages was put into a `let`: the compiler refused 0.2% of 10,000.
 Rename those with a warning too, to see whether it is right. Dialogs and freezes show only in a real IDE with a big project.
 
 ### In a real IDE

@@ -5,9 +5,11 @@ import com.intellij.codeInsight.lookup.LookupManager
 import com.intellij.lang.LanguageParserDefinitions
 import com.intellij.lang.PsiBuilderFactory
 import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.util.TextRange
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.IdempotenceChecker
+import com.jonnyzzz.blood.psi.Expressions
 import com.jonnyzzz.blood.psi.NamedElement
 import com.jonnyzzz.blood.psi.ReferenceElement
 import com.jonnyzzz.blood.psi.Types
@@ -121,6 +123,21 @@ class PerformanceTest : BasePlatformTestCase() {
 
     fun testEndOfManyVariables() =
         assertEquals(listOf("c.A.f"), resolveLast(types + "fn g(a: A) {\n" + "    let a = a.f()\n".repeat(3000) + "}\n", "f"))
+
+    /** The type of each value is written in another file. Introduce Variable needs it while the user waits. */
+    fun testChainThroughFiles() {
+        for (i in 0..600) myFixture.addFileToProject("chain/f$i.blood", "namespace n\nstruct T$i { v: u64 }\nfn T$i.go(t: T$i) -> T${i + 1} { }\n")
+        val lets = (0..500).joinToString("\n") { "    let a${it + 1} = a$it.go()" }
+        val file = myFixture.configureByText("a.blood", "namespace n\nfn f(a0: T0) {\n$lets\n    g(a500.v)\n}\n")
+        val end = file.text.indexOf("a500.v") + "a500.v".length
+        val start = System.nanoTime()
+        val expression = Expressions.around(file, TextRange(end - 1, end)).first { it.text == "a500.v" }
+        assertNull(expression.problem)
+        assertNotNull(Expressions.place(expression).first)
+        val time = (System.nanoTime() - start) / 1_000_000
+        println("Checked a chain through 500 files: $time ms")
+        assertTrue("$time ms", time < 5_000)
+    }
 
     fun testManyAliases() {
         val aliases = (1..3000).joinToString("") { "type B$it = B${it + 1}\n" }

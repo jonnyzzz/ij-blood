@@ -7,6 +7,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.search.searches.ReferencesSearch
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.elementType
+import com.intellij.refactoring.RefactoringActionHandler
 import com.intellij.refactoring.safeDelete.NonCodeUsageSearchInfo
 import com.intellij.refactoring.safeDelete.SafeDeleteProcessor
 import com.intellij.refactoring.safeDelete.SafeDeleteProcessorDelegateBase
@@ -34,6 +35,7 @@ internal fun isEntry(element: PsiElement): Boolean {
 
 class SourceRefactoringSupport : RefactoringSupportProvider() {
     override fun isSafeDeleteAvailable(element: PsiElement): Boolean = isDeletable(element)
+    override fun getIntroduceVariableHandler(): RefactoringActionHandler = IntroduceVariable()
 }
 
 class SafeDelete : SafeDeleteProcessorDelegateBase() {

@@ -227,7 +227,11 @@ internal fun literalOwner(block: PsiElement): ReferenceElement? {
     if (block.parent.elementType === BloodElements.CONTROL) return null
     val before = back(block)
     val owner = if (before.elementType === BloodTokens.GT || before.elementType === BloodTokens.GT_GT) behindArguments(before!!) else before
-    return (owner as? ReferenceElement)?.takeIf { plainName(it.text).firstOrNull()?.isUpperCase() == true }
+    if (owner !is ReferenceElement || plainName(owner.text).firstOrNull()?.isUpperCase() != true) return null
+    // The braces behind `-> std.Point` are the body of a function
+    var sign = back(owner)
+    while (sign.elementType === BloodTokens.DOT) sign = back(back(sign))
+    return owner.takeIf { sign.elementType !== BloodTokens.ARROW }
 }
 
 /** What the type arguments that end with [end] are for. */

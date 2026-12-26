@@ -16,8 +16,8 @@
 
     <change-notes><![CDATA[
     <ul>
-        <li>The compiler's errors appear while you type, before the file is saved</li>
-        <li>The compiler's errors are shown in workspaces too</li>
+        <li>Introduce Variable, which puts an expression into a <code>let</code></li>
+        <li>Fixed: code after <code>if at &lt; from { .. }</code> could be seen as part of the <code>if</code></li>
     </ul>
     <p><a href="https://github.com/jonnyzzz/ij-blood/blob/main/RELEASE_NOTES.md">All release notes</a></p>
     ]]></change-notes>
