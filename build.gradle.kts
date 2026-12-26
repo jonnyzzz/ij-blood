@@ -86,8 +86,8 @@ intellijPlatform {
 fun newestNotes(text: String): String {
     val lines = text.lines()
     val version = lines.first().removePrefix("# ")
-    fun html(line: String) = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        .replace(Regex("`([^`]+)`"), "<code>$1</code>").replace(Regex("""\*\*(.+?)\*\*"""), "<b>$1</b>").replace(Regex("""\[([^]]+)]\((https:[^)]+)\)"""), "<a href=\"$2\">$1</a>")
+    fun html(line: String) = line.trim().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        .replace(Regex("`([^`]+)`"), "<code>$1</code>").replace(Regex("""\*\*(.+?)\*\*"""), "<b>$1</b>").replace(Regex("""!\[([^]]*)]\((https:[^)]+)\)"""), "<img src=\"$2\" alt=\"$1\" width=\"700\">").replace(Regex("""\[([^]]+)]\((https:[^)]+)\)"""), "<a href=\"$2\">$1</a>")
     val blocks = mutableListOf<String>()
     for (line in lines.drop(1).takeWhile { !it.startsWith("# ") }) when {
         line.isBlank() -> blocks.add("")

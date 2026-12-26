@@ -53,6 +53,38 @@ class AddEffect(private val clause: String, private val names: List<String>, pri
         PsiDocumentManager.getInstance(project).commitDocument(document)
     }
 
+    /**
+     * What the error is about. The compiler says where the expression starts, which is the `std` of `std.sys.Fs.read(p)`. This is the service or
+     * the error that is missing in the signature, here `Fs`, or else the function that is called.
+     */
+    fun range(file: PsiFile): TextRange? {
+        var part = place(file) ?: return null
+        if (part.text == "fail") part = next(part) ?: return null
+        if (part.elementType === BloodTokens.DOT) part = next(part) ?: return null
+        val first = part as? ReferenceElement ?: part.parent as? ReferenceElement ?: return null
+        // The names in `a.b(c)?.d()`, each with whether it is called, and those in front of the first call
+        val chain = mutableListOf(first)
+        var last: PsiElement = first
+        while (chain.size < MAX_CHAIN) {
+            val sign = next(last) ?: break
+            if (sign.elementType === BloodTokens.DOT) chain.add(next(sign).also { last = it ?: sign } as? ReferenceElement ?: break)
+            else if (sign.elementType === BloodTokens.QUESTION || sign.elementType === BloodElements.BLOCK && sign.firstChild.elementType !== BloodTokens.LBRACE) last = sign
+            else break
+        }
+        fun isCalled(name: PsiElement) = next(name).elementType === BloodElements.BLOCK
+        val types = names.map { plainName(it.substringAfterLast('.')) }
+        chain.takeWhile { !isCalled(it) }.firstOrNull { plainName(it.text) in types }?.let { return it.textRange }
+        val calls = chain.filter(::isCalled)
+        val found = if (callee != null) calls.firstOrNull { plainName(it.text) == plainName(callee.substringAfterLast('.')) } else calls.singleOrNull() ?: calls.firstOrNull { call -> targets(call).any { declares(it, types) } }
+        return (found ?: if (calls.isEmpty()) chain.last() else return null).textRange
+    }
+
+    /** Whether the signature of [function] has one of the [types] in the same clause. */
+    private fun declares(function: NamedElement, types: List<String>): Boolean {
+        val word = generateSequence(function.firstChild) { it.nextSibling }.firstOrNull { it.text == clause && next(it).elementType === BloodElements.BLOCK } ?: return false
+        return next(word)!!.children.any { it is ReferenceElement && plainName(it.text) in types }
+    }
+
     private fun place(file: PsiFile): PsiElement? = if (file is BloodFile) offset()?.let(file::findElementAt) else null
 
     /** A test needs no `fails`, and what implements a trait or a service has the signature of that. */
@@ -96,6 +128,8 @@ class AddEffect(private val clause: String, private val names: List<String>, pri
     }
 
     companion object {
+        /** Nobody writes more calls in a row. */
+        private const val MAX_CHAIN = 100
         private const val NAME = "`([\\w.#]+)`"
         private val NEEDS = Regex("service_wiring: this call needs $NAME, which the enclosing definition does not hold.*")
         private val FAILS = Regex("unhandled_failure: $NAME is not handled here — add .*")

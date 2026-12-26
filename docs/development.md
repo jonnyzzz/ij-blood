@@ -20,6 +20,7 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `run/TestRuns.kt` | What `blood test --json` says, and the way to the tree of tests, if the IDE has one |
 | `run/TestTree.kt` | Runs `blood test --list --json` for the names, then one `blood test --json`, and fills the IDE's tree of tests |
 | `tool/Check.kt` | Runs `blood check` and shows its errors |
+| `tool/EffectFixes.kt` | Fixes for a missing `needs` or `fails`, from the text of the compiler's errors |
 | `tool/Mirror.kt` | The copy of a package or a workspace with the text of the editors, for the checks while someone types |
 | `tool/Library.kt` | The standard library. An installed Blood has no sources of it, so this puts them together from `blood map` and `blood show`, once for each version, in the IDE's caches |
 
@@ -70,6 +71,8 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
   member, they start at the package. `Checks` accepts both.
 - **Since 0.0.23, Blood keeps its data in `~/.cache/blood/v1/ws/<key>`**, and before in `.blood` in the project. The key depends on the folder, so
   the copy for checks while typing has the same path each time, and doesn't fill the disk with new ones.
+- **The path in an error of `blood check` is behind the last ` at `**, since messages have that word too, as in "provide it at the root".
+- **The compiler doesn't look for a plain name in the namespaces around**: `Error` of `jwt` has to be `jwt.Error` in `jwt.bench`.
 - **`blood check` follows no symbolic links** to files, so a copy needs real ones. A `--db` folder belongs to one workspace, and can't be
   shared with a package outside of it.
 - **Before 0.0.22, `blood run` refused a `main` that isn't the package's `entry`**, with "unsupported generics"
@@ -102,6 +105,7 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | Rename and Safe Delete | `RefactoringTest` |
 | Introduce Variable | `IntroduceVariableTest` |
 | The compiler's errors, with a script in place of `blood` | `CheckTest` |
+| Fixes for a missing `needs` or `fails`, with the messages of Blood 0.0.23 | `EffectFixesTest` |
 | Run icons, links, and reading what `blood` prints | `ToolTest` |
 | The tree of tests, with a script in place of `blood` | `TestTreeTest` |
 
@@ -120,6 +124,8 @@ The same test passes with the 6,135 files of Blood 0.0.23.
 No test runs the real `blood`: the screenshot tool does. After a change to resolving or to Rename, it is worth it to rename some hundred random
 declarations in packages of a copy of Blood, and to run `blood check` on each result. That found most of Rename's bugs, which no other test had.
 For Introduce Variable, one random expression in each function of a dozen packages was put into a `let`: the compiler refused 0.2% of 10,000.
+For the fixes of signatures, `needs` and `fails` were cut from 91 functions in four packages. Three rounds of the compiler's errors and their
+fixes brought all packages back to no errors.
 Rename those with a warning too, to see whether it is right. Dialogs and freezes show only in a real IDE with a big project.
 
 ### In a real IDE
@@ -153,6 +159,14 @@ python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/di
 
 ```shell
 python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/distributions/ij-blood-1.0-dev.zip docs/screenshots/tool/tests.txt docs/screenshots
+```
+
+The short recordings of single features come from a script each, and have its name: `introduce-variable.txt` makes `introduce-variable.gif`. A new
+feature that one can see gets one too. It goes into the README, and with its full address into `RELEASE_NOTES.md`, from where it gets into
+"What's new" of the plugin. Merge the picture before the release, since the address is that of `main`:
+
+```shell
+python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/distributions/ij-blood-1.0-dev.zip docs/screenshots/tool/effects.txt docs/screenshots
 ```
 
 The video for YouTube, in 4K with captions, and its thumbnail come from `youtube.txt`. They are too big for the repository, so give it

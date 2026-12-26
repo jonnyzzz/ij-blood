@@ -38,6 +38,7 @@ It is a preview, not signed, and may come with an older version of the plugin.
 - The results of tests as a tree, which leads to the code and can rerun the failed ones
 - Links in the output that lead to the code
 - Usage counts next to functions and types, such as `3 usages`. A click lists them
+- Fixes that add a missing service to `needs` and a missing error to `fails`, from what the compiler says
 - Introduce Variable, which puts an expression into a `let`, and says why if that would change what the code does
 - Safe Delete, which shows a declaration's usages first if there are any
 - Quick documentation, with the signature, the contract and the `///` comments
@@ -72,6 +73,14 @@ The code is [a small example](docs/screenshots/demo).
 **The compiler's errors**, here for a string where a number belongs:
 
 ![A string underlined in red, with the message: type_mismatch: expected u64, found str](docs/screenshots/errors.png)
+
+**Fixes for a signature** that lacks a service or an error:
+
+![A function that reads a file gets its needs, its fails and a question mark from two fixes](docs/screenshots/effects.gif)
+
+**Introduce Variable:**
+
+![A call and a condition become variables with names of their own](docs/screenshots/introduce-variable.gif)
 
 **Quick documentation**, also of the standard library:
 

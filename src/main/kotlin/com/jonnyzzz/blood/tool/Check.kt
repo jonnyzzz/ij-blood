@@ -301,8 +301,9 @@ class CompilerErrors : Annotator {
         for (problem in element.project.service<Checks>().problems(file)) {
             val place = problem.place
             if (!place.isValid || place.startOffset == place.endOffset || place.endOffset > element.textLength) continue
-            val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(place.textRange)
-            AddEffect.of(problem.message, element) { place.takeIf { it.isValid }?.startOffset }?.let(shown::withFix)
+            val fix = AddEffect.of(problem.message, element) { place.takeIf { it.isValid }?.startOffset }
+            val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(fix?.range(element) ?: place.textRange)
+            fix?.let(shown::withFix)
             shown.create()
         }
     }

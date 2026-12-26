@@ -39,6 +39,29 @@ class EffectFixesTest : BasePlatformTestCase() {
         check(fails("shop.Bad"), "fn f(n: u64) requires n > 1 { |may(n)? }", "fn f(n: u64) fails { Bad } requires n > 1 { may(n)? }")
     }
 
+    /** Not the package that the path starts with. */
+    fun testRange() {
+        fun shown(message: String, code: String): String? {
+            val text = library + code
+            val offset = text.indexOf('|')
+            myFixture.configureByText("a.blood", text.removeRange(offset, offset + 1))
+            return AddEffect.of(message, myFixture.file) { offset }!!.range(myFixture.file)?.substring(myFixture.file.text)
+        }
+        assertEquals("Fs", shown(needs("std.sys.Fs"), "fn f() { |std.sys.Fs.read(1) }"))
+        assertEquals("helper", shown(needs("std.sys.Fs"), "fn f() { |shop.helper(1) }"))
+        assertEquals("Bad", shown(fails("shop.Bad"), "fn f() { |fail shop.Bad { code: 1 } }"))
+        assertEquals("Worse", shown(fails("shop.Worse"), "fn f() { |fail Worse.A }"))
+        assertEquals("may", shown(fails("shop.Bad"), "fn f() { |shop.may(1)? }"))
+        assertEquals("may", shown(raises("shop.may", "shop.Bad"), "fn f() { |shop.may(1) }"))
+        assertNull(shown(needs("std.sys.Fs"), "fn f() { |a.b().c() }"))
+        val calls = "\nstruct P { n: u64 }\nfn P.go(p: P) -> P fails { Bad } { p }\nfn P.on(p: P) -> P needs { S } fails { Worse } { p }\nfn P.fine(p: P) -> P { p }"
+        assertEquals("go", shown(fails("shop.Bad"), "fn f(p: P) { |p.go()?.on()? }$calls"))
+        assertEquals("on", shown(fails("shop.Worse"), "fn f(p: P) { |p.go()?.on()? }$calls"))
+        assertEquals("on", shown(needs("shop.S"), "fn f(p: P) { |p.fine().on()? }$calls"))
+        assertEquals("on", shown(raises("shop.P.on", "shop.Worse"), "fn f(p: P) { |p.fine().on() }$calls"))
+        assertEquals("e", shown(fails("shop.Bad"), "fn f(e: Bad) { |fail e }"))
+    }
+
     fun testOtherVariant() = check(
         "unsupported_type: `.A` is not a variant of any type in this function's `fails` row (`shop.Bad`): write the full type, as `Type.A`, or add the error type to the function's `fails` row",
         "fn f() -> u64 fails { Bad } { |fail .A }", "fn f() -> u64 fails { Bad, Worse } { fail .A }",

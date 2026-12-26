@@ -1,0 +1,27 @@
+# The fixes for what a signature lacks: effects.gif
+size 900 470 2
+open main.blood
+smart
+wait 9000
+hide Project
+end
+top 17
+focus
+record
+wait 800
+type \nfn notes(path: str) -> str {\nstd.sys.Fs.read_text(path)
+wait 3500
+caret     std.sys.F|s.read_text(path)
+wait 700
+action ShowIntentionActions
+wait 2000
+choose
+wait 3500
+caret     std.sys.Fs.read|_text(path)
+action ShowIntentionActions
+wait 2000
+choose
+wait 3500
+stop
+has main.blood fn notes(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+has main.blood read_text(path)?

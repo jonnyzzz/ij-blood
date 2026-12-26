@@ -67,7 +67,10 @@ def main():
     for picture in out.glob("*.png"):
         if not picture.name.startswith("frame"): shutil.copy(picture, pictures)
     if (out / "captions.txt").exists(): subprocess.run(["swift", here / "video.swift", out, pictures / "youtube.png", pictures / "youtube.mp4"], check=True)
-    elif any(out.glob("frame*.png")): subprocess.run(["swift", here / "video.swift", out, pictures / "video.gif", pictures / "video.mp4"], check=True)
+    elif any(out.glob("frame*.png")):
+        # The recording of a feature has the name of its script, and needs no MP4
+        name = "video" if script.stem == "script" else script.stem
+        subprocess.run(["swift", here / "video.swift", out, pictures / f"{name}.gif", (pictures if name == "video" else out) / f"{name}.mp4"], check=True)
     if (out / "said.txt").exists(): print((out / "said.txt").read_text(), end="")
     errors = [line for line in (temp / "log/idea.log").read_text(errors="replace").splitlines() if " ERROR " in line or " SEVERE " in line]
     print(f"Errors in the log: {len(errors)}", *errors[:5], sep="\n")
