@@ -141,8 +141,8 @@ GitHub Actions has four workflows:
   try another commit or branch.
 - **Release** is run by hand on `main`. It does the same as Build, and makes a GitHub pre-release with `ij-blood-<version>.zip`, `EULA.md`,
   `LICENSE.md` and `NOTICE.md`. The version is `1.<build counter>`: 1.141 for the first release, and then one more than the last release's.
-  Its notes are `RELEASE_NOTES.md`, which has to start with that version. The short ones for Marketplace are in `change-notes` in
-  `plugin.xml`. A run that fails uses up no version. To rehearse a release, push to the branch `release-check`: that makes a draft, checks
+  Its notes are `RELEASE_NOTES.md`, which has to start with that version. The build also puts its first
+  section into the plugin as "What's new", for the IDE and Marketplace. A run that fails uses up no version. To rehearse a release, push to the branch `release-check`: that makes a draft, checks
   it, and deletes it. Releases are meant to be
   [immutable](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases), with
   **Settings | General | Releases | Enable release immutability**.

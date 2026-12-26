@@ -181,7 +181,7 @@ The window comes to the front once, for the list of completion. It leaves out Je
 
 The order that works:
 
-1. Merge the pull request once all its checks have passed, with `RELEASE_NOTES.md` and `change-notes` for the next version in it.
+1. Merge the pull request once all its checks have passed, with `RELEASE_NOTES.md` for the next version in it.
 2. Run **Release** on `main`, and compare the files of the release with the repository's: the version and the ID in `plugin.xml`, and the documents.
 3. Run **Publish to JetBrains Marketplace** with that version. It answers `"approve":false`, since JetBrains reviews each version, so far
    within a day. [This list](https://plugins.jetbrains.com/api/plugins/37676/updates) has `"approve": true` afterwards.
@@ -190,7 +190,8 @@ What to mind:
 
 - **After a change to a workflow or the build, rehearse:** `git push origin main:release-check`, and delete the branch after the run.
 - **Don't push workflow changes to `main` while a release or a rehearsal runs.** GitHub then refuses to create the release.
-- **`RELEASE_NOTES.md` has to start with the next version**, or the release stops at once. Update `change-notes` in `plugin.xml` with it.
+- **`RELEASE_NOTES.md` has to start with the next version**, or the release stops at once. Its first section is
+  also what the IDE and Marketplace show as "What's new": the build puts it into `plugin.xml`, and a release without it stops.
 - **Don't rehearse while a release waits to start.** GitHub keeps only one waiting run, and would drop the release.
 - **The files and the tag of a published release are final**, as releases are immutable. A fix needs the next version. Only the notes can
   still be changed.

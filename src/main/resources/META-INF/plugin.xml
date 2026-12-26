@@ -14,13 +14,6 @@
     affiliated with or endorsed by Anomaly or JetBrains.</p>
     ]]></description>
 
-    <change-notes><![CDATA[
-    <ul>
-        <li>Introduce Variable, which puts an expression into a <code>let</code></li>
-        <li>Fixed: code after <code>if at &lt; from { .. }</code> could be seen as part of the <code>if</code></li>
-    </ul>
-    <p><a href="https://github.com/jonnyzzz/ij-blood/blob/main/RELEASE_NOTES.md">All release notes</a></p>
-    ]]></change-notes>
 
     <!-- Only the platform, so that the plugin loads in every IntelliJ-based IDE -->
     <depends>com.intellij.modules.platform</depends>

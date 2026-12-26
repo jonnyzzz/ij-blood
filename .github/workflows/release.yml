@@ -62,10 +62,13 @@ jobs:
           name: ij-blood-${{ needs.version.outputs.version }}.zip
           path: dist
           skip-decompress: true
-      - name: Check the plugin's version and legal files
+      - name: Check the plugin's version, what is new, and the legal files
         run: |
           unzip -q "dist/ij-blood-$VERSION.zip" -d plugin
-          unzip -p "plugin/ij-blood/lib/ij-blood-$VERSION.jar" META-INF/plugin.xml | grep -F "<version>$VERSION</version>"
+          unzip -p "plugin/ij-blood/lib/ij-blood-$VERSION.jar" META-INF/plugin.xml > plugin.xml
+          grep -F "<version>$VERSION</version>" plugin.xml
+          # The IDE and JetBrains Marketplace show this
+          grep -F "What's new in $VERSION" plugin.xml || { echo "::error::The plugin doesn't say what is new in $VERSION"; exit 1; }
           for file in EULA.md LICENSE.md NOTICE.md; do test -s "plugin/ij-blood/$file"; done
       - name: Get the release notes
         run: |
