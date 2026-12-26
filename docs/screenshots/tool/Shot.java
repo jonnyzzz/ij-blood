@@ -43,6 +43,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 import javax.swing.JFrame;
+import javax.swing.JButton;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JTree;
+import javax.swing.text.JTextComponent;
 import javax.swing.RootPaneContainer;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -197,8 +202,66 @@ public class Shot implements StartupActivity.DumbAware {
                 }
                 throw new IllegalStateException("There is no error " + text);
             });
+            case "smart" -> { began = System.nanoTime(); for (int calm = 0; calm < 30; calm++) { if (DumbService.isDumb(project)) { calm = 0; DumbService.getInstance(project).waitForSmartMode(); } Thread.sleep(100); } say("smart after " + (System.nanoTime() - began) / 1_000_000 + " ms"); }
+            case "later" -> ApplicationManager.getApplication().invokeLater(() -> {
+                began = System.nanoTime();
+                ActionManager.getInstance().tryToExecute(ActionManager.getInstance().getAction(text), null, editor().getContentComponent(), "shot", true);
+            });
+            case "dialog" -> { // Waits for one with this title
+                for (int i = 0; dialog(text) == null; i++) { if (i > 600) { String all = ""; for (Window w : Window.getWindows()) all += w.isShowing() + " " + w.getBounds() + w.getClass().getSimpleName() + ":" + (w instanceof JDialog d ? d.getTitle() : "") + "; "; throw new IllegalStateException("No dialog " + text + " but " + all); } Thread.sleep(50); }
+                say("dialog " + text + " after " + (System.nanoTime() - began) / 1_000_000 + " ms");
+                Thread.sleep(700);
+            }
+            case "fill" -> inDialog(d -> { var field = find(d, com.intellij.ui.EditorTextField.class, x -> true); field.setText(text); });
+            case "press" -> { began = System.nanoTime(); var d = dialog(""); var button = find(d, JButton.class, x -> text.equals(x.getText()));
+                if (button == null) throw new IllegalStateException("No button " + text);
+                ApplicationManager.getApplication().invokeLater(button::doClick, com.intellij.openapi.application.ModalityState.stateForComponent(d)); }
+            case "closed" -> { for (int i = 0; dialog("") != null; i++) { if (i > 1200) throw new IllegalStateException("Still open: " + dialog("").getTitle()); Thread.sleep(50); }
+                onScreen(() -> say("closed after " + (System.nanoTime() - began) / 1_000_000 + " ms")); }
+            case "texts" -> inDialog(d -> say("dialog says: " + texts(d)));
+            case "shoot" -> inDialog(d -> { var image = new BufferedImage(d.getRootPane().getWidth() * 2, d.getRootPane().getHeight() * 2, BufferedImage.TYPE_INT_RGB); var g = image.createGraphics(); g.scale(2, 2); d.getRootPane().paint(g); write(image, out.resolve(text + ".png").toFile()); });
+            case "has" -> onScreen(() -> { String[] p = text.split(" ", 2); boolean has; try { FileDocumentManager.getInstance().saveAllDocuments(); has = Files.readString(Path.of(project.getBasePath(), p[0])).contains(p[1]); } catch (java.io.IOException e) { throw new RuntimeException(e); }
+                if (!has) throw new IllegalStateException("Not in the file: " + text); say("ok " + text); });
+            // New | Blood File next to the first file, through the popup that asks for a name
+            case "newfile" -> {
+                String[] p = text.split(" ");
+                onScreen(() -> { var target = LocalFileSystem.getInstance().refreshAndFindFileByPath(project.getBasePath() + "/" + p[0]);
+                    var window = ToolWindowManager.getInstance(project).getToolWindow("Project"); window.activate(null, true);
+                    com.intellij.ide.projectView.ProjectView.getInstance(project).select(null, target, true); });
+                Thread.sleep(2500);
+                ApplicationManager.getApplication().invokeLater(() -> { var tree = com.intellij.ide.projectView.ProjectView.getInstance(project).getCurrentProjectViewPane().getTree();
+                    say("in New: " + java.util.Arrays.stream(((com.intellij.openapi.actionSystem.DefaultActionGroup) ActionManager.getInstance().getAction("NewGroup")).getChildActionsOrStubs()).map(a -> String.valueOf(ActionManager.getInstance().getId(a))).filter(i -> i.contains("blood") || i.equals("NewFile")).toList());
+                    ActionManager.getInstance().tryToExecute(ActionManager.getInstance().getAction("com.jonnyzzz.blood.NewFile"), null, tree, "ProjectViewPopup", true); });
+                javax.swing.JTextField[] found = {null};
+                for (int i = 0; found[0] == null; i++) { if (i > 100) throw new IllegalStateException("No popup for the name"); Thread.sleep(100);
+                    ApplicationManager.getApplication().invokeAndWait(() -> { for (Window w : Window.getWindows()) if (w.isShowing() && w != frame && w instanceof Container c && found[0] == null) found[0] = find(c, javax.swing.JTextField.class, x -> x.isShowing()); }, com.intellij.openapi.application.ModalityState.any()); }
+                ApplicationManager.getApplication().invokeAndWait(() -> found[0].setText(p[1]), com.intellij.openapi.application.ModalityState.any());
+                Thread.sleep(500);
+                ApplicationManager.getApplication().invokeAndWait(() -> write(paint(), out.resolve("newfile.png").toFile()), com.intellij.openapi.application.ModalityState.any());
+                ApplicationManager.getApplication().invokeLater(() -> { for (int id : new int[]{java.awt.event.KeyEvent.KEY_PRESSED, java.awt.event.KeyEvent.KEY_RELEASED}) found[0].dispatchEvent(new java.awt.event.KeyEvent(found[0], id, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ENTER, '\n')); }, com.intellij.openapi.application.ModalityState.any());
+                Thread.sleep(2500);
+                onScreen(() -> say("opened " + FileEditorManager.getInstance(project).getSelectedFiles()[0].getName()));
+            }
+            // Follows the link of the Run window with this text, and checks what is at the caret then
+            case "follow" -> { String[] p = text.split(" ", 2); boolean[] done = {false};
+                for (int i = 0; !done[0]; i++) { if (i > 300) throw new IllegalStateException("No link " + p[0]); Thread.sleep(100);
+                    onScreen(() -> { for (var d : com.intellij.execution.ui.RunContentManager.getInstance(project).getAllDescriptors()) if (!done[0] && d.getExecutionConsole() instanceof com.intellij.execution.impl.ConsoleViewImpl c && c.getEditor() != null) {
+                        c.flushDeferredText(); var doc = c.getEditor().getDocument(); int at = doc.getText().indexOf(p[0]); if (at < 0) continue;
+                        var link = com.intellij.execution.impl.EditorHyperlinkSupport.get(c.getEditor()).getHyperlinkAt(at + 1); if (link == null) continue;
+                        say("console: " + doc.getText().replace("\n", " / ")); link.navigate(project); done[0] = true; } }); }
+                Thread.sleep(1500);
+                onScreen(() -> { Editor e = editor(); String rest = e.getDocument().getText().substring(e.getCaretModel().getOffset()); say("the link leads to: " + rest.split("\n")[0]);
+                    if (!rest.startsWith(p[1])) throw new IllegalStateException("The link leads to " + rest); }); }
+            // Waits until the text of the test console has this
+            case "console" -> { for (int i = 0; ; i++) { String[] all = {""}; onScreen(() -> { for (var d : com.intellij.execution.ui.RunContentManager.getInstance(project).getAllDescriptors()) all[0] = allText(d.getComponent()); });
+                if (all[0].contains(text)) { say("console has " + text); break; } if (i > 600) throw new IllegalStateException("No " + text + " in " + all[0]); Thread.sleep(50); } }
+            case "tests" -> { for (int i = 0; i < 600; i++) { boolean[] busy = {false}; onScreen(() -> { for (var d : com.intellij.execution.ui.RunContentManager.getInstance(project).getAllDescriptors()) busy[0] |= !d.getProcessHandler().isProcessTerminated(); }); if (!busy[0]) break; Thread.sleep(100); }
+                Thread.sleep(1500);
+                onScreen(() -> { for (var d : com.intellij.execution.ui.RunContentManager.getInstance(project).getAllDescriptors()) { JTree t = find(d.getComponent(), JTree.class, x -> true); if (t == null) { say("no tree in " + d.getDisplayName()); continue; }
+                    for (int r = 0; r < t.getRowCount(); r++) t.expandRow(r); for (int r = 0; r < t.getRowCount(); r++) say(d.getDisplayName() + " row " + t.getPathForRow(r).getLastPathComponent()); } }); }
+            case "end" -> onScreen(() -> editor().getCaretModel().moveToOffset(editor().getDocument().getTextLength()));
             case "save" -> onScreen(() -> FileDocumentManager.getInstance().saveAllDocuments());
-            case "snap" -> onScreen(() -> write(paint(), out.resolve(text + ".png").toFile()));
+            case "snap" -> ApplicationManager.getApplication().invokeAndWait(() -> write(paint(), out.resolve(text + ".png").toFile()), com.intellij.openapi.application.ModalityState.any());
             case "record" -> onScreen(() -> {
                 start = System.nanoTime();
                 // The name says when it was, since painting may take longer than there is time for
@@ -212,6 +275,14 @@ public class Shot implements StartupActivity.DumbAware {
             default -> throw new IllegalStateException("What is " + command + "?");
         }
     }
+
+    private volatile long began;
+    private void say(String what) { try { Files.writeString(out.resolve("said.txt"), what + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND); } catch (Exception e) { throw new RuntimeException(e); } }
+    private static JDialog dialog(String title) { JDialog top = null; for (Window w : Window.getWindows()) if (w.isShowing() && w instanceof JDialog d && d.isModal() && String.valueOf(d.getTitle()).contains(title)) top = d; return top; }
+    private void inDialog(java.util.function.Consumer<JDialog> action) { JDialog d = dialog(""); if (d == null) throw new IllegalStateException("No dialog"); ApplicationManager.getApplication().invokeAndWait(() -> action.accept(d), com.intellij.openapi.application.ModalityState.stateForComponent(d)); }
+    private static <T> T find(Container parent, Class<T> type, java.util.function.Predicate<T> accepts) { for (var c : parent.getComponents()) { if (type.isInstance(c) && accepts.test(type.cast(c))) return type.cast(c); if (c instanceof Container in) { T f = find(in, type, accepts); if (f != null) return f; } } return null; }
+    private static String allText(Container parent) { String all = ""; for (var c : parent.getComponents()) { if (c instanceof com.intellij.openapi.editor.impl.EditorComponentImpl e) all += e.getEditor().getDocument().getText(); else if (c instanceof Container in) all += allText(in); } return all; }
+    private static String texts(Container parent) { String all = ""; for (var c : parent.getComponents()) { if (c instanceof JTextComponent t) all += t.getText().replaceAll("<[^>]*>|\\s+", " ") + " | "; else if (c instanceof JLabel l && l.getText() != null) all += l.getText() + " | "; else if (c instanceof JButton b) all += "[" + b.getText() + "] "; if (c instanceof JTree t) for (int i = 0; i < Math.min(12, t.getRowCount()); i++) all += t.getPathForRow(i).getLastPathComponent() + " | "; if (c instanceof Container in) all += texts(in); } return all; }
 
     private long milliseconds() {
         return (System.nanoTime() - start) / 1_000_000;

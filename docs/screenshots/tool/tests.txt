@@ -1,0 +1,16 @@
+# The tree of tests, with one that fails: run.png. It needs no focus, and is an example of a check in a real IDE
+open cart.blood
+smart
+wait 3000
+caret == |1800
+delete 1800
+type 1700
+save
+caret namespace shop.|cart
+wait 1000
+action RunClass
+console issues/5811
+tests
+caret test "a discount| in percent"
+wait 2500
+snap run
