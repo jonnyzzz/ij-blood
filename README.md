@@ -80,7 +80,7 @@ The code is [a small example](docs/screenshots/demo).
 
 **Run icons** next to tests and `main`:
 
-![Tests in Blood with green run icons, and the output of one that passed](docs/screenshots/run.png)
+![Tests in Blood with icons that show how each of them ended, and a tree with the one that failed](docs/screenshots/run.png)
 
 <sub>Screenshots of IntelliJ IDEA: Copyright © 2026 JetBrains s.r.o. IntelliJ IDEA and the IntelliJ IDEA logo
 are trademarks of [JetBrains s.r.o.](https://www.jetbrains.com)</sub>

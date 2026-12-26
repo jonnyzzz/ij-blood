@@ -28,7 +28,8 @@ The plugin uses only the IntelliJ Platform's own API, so that it works in every 
 
 ## Reporting a problem
 
-Please [open an issue](https://github.com/jonnyzzz/ij-blood/issues/new) with:
+For a security problem, see [SECURITY.md](SECURITY.md) first. For all others, please
+[open an issue](https://github.com/jonnyzzz/ij-blood/issues/new) with:
 
 - what you did, what you expected, and what happened instead
 - a small piece of Blood code that shows it. Issues are public, so leave out anything confidential

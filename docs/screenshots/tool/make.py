@@ -3,7 +3,8 @@
 
     make.py <IntelliJ IDEA.app> <the plugin's ZIP> [<script> [<folder for the pictures>]]
 
-With youtube.txt as the script, it makes the video for YouTube and its thumbnail instead.
+With youtube.txt as the script, it makes the video for YouTube and its thumbnail instead. To check something in a real IDE, write another
+script, and set DEMO to the folder of another project. It prints what the script has found, and the errors in the IDE's log.
 
 Only for macOS, and with Blood installed. Settings and the project are in a new temporary folder, so an installed IDE isn't
 affected. The IDE's window has to stay in sight.
@@ -32,7 +33,7 @@ def main():
     (temp / "config/options/other.xml").write_text('<application/>')
     # JetBrains Air has a button and a tool window of its own, which aren't about this plugin
     (temp / "config/disabled_plugins.txt").write_text("com.intellij.air\n")
-    shutil.copytree(here.parent / "demo", project)
+    shutil.copytree(os.environ.get("DEMO", here.parent / "demo"), project, ignore=shutil.ignore_patterns(".blood"))
     with zipfile.ZipFile(plugin) as archive: archive.extractall(plugins)
 
     contents, classes, shot = ide / "Contents", temp / "classes", plugins / "shot/lib/shot.jar"
@@ -67,6 +68,9 @@ def main():
         if not picture.name.startswith("frame"): shutil.copy(picture, pictures)
     if (out / "captions.txt").exists(): subprocess.run(["swift", here / "video.swift", out, pictures / "youtube.png", pictures / "youtube.mp4"], check=True)
     elif any(out.glob("frame*.png")): subprocess.run(["swift", here / "video.swift", out, pictures / "video.gif", pictures / "video.mp4"], check=True)
+    if (out / "said.txt").exists(): print((out / "said.txt").read_text(), end="")
+    errors = [line for line in (temp / "log/idea.log").read_text(errors="replace").splitlines() if " ERROR " in line or " SEVERE " in line]
+    print(f"Errors in the log: {len(errors)}", *errors[:5], sep="\n")
     print(f"The pictures are in {pictures}. The log is {temp}/log/idea.log")
 
 

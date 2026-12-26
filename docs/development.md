@@ -16,7 +16,8 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `psi/Implementations.kt` | Which functions implement one of a trait or a service |
 | `psi/Types.kt`, `psi/Members.kt` | Simple types of expressions, and all that a type or a namespace has |
 | `features/`, `Editing.kt` | The IDE's features, registered in `plugin.xml` |
-| `run/` | The commands behind the icons in the gutter |
+| `run/Commands.kt`, `run/Run.kt` | The commands behind the icons in the gutter, and running them in a plain console |
+| `run/TestRuns.kt` | What `blood test --json` says, and the way to the tree of tests, if the IDE has one |
 | `run/TestTree.kt` | Runs `blood test --list --json` for the names, then one `blood test --json`, and fills the IDE's tree of tests |
 | `tool/Check.kt` | Runs `blood check` and shows its errors |
 | `tool/Library.kt` | The standard library. An installed Blood has no sources of it, so this puts them together from `blood map` and `blood show`, once for each version, in the IDE's caches |
@@ -46,6 +47,32 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
   the order, and costs half a second each. When Blood can report as it goes (anomalyco/blood#5811), `TestProcess` should read that.
 - **Code from others is named in `NOTICE.md`**, with its license, and at the top of the file that has it.
 
+## What Blood does
+
+Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a new version comes.
+
+- **`blood test --json` prints one object, after the last test.** No other format says anything earlier either, and there is none for TeamCity
+  or JUnit. We asked for live results in [anomalyco/blood#5811](https://github.com/anomalyco/blood/issues/5811). An answer there warns that
+  the runner may finish one test twice, in the VM and then natively, so a stream has to be read with that in mind.
+- **In that object**, `choices` has the tests. `observation` is `null` for one that didn't run, and its `stop` is `Complete` for one that
+  passed. A `refusal` means that the compiler didn't accept the test. An error in the code gives no `choices`, but `refusals`.
+- **A test is called by its namespace, a `.` and its name**, and the name may have dots, spaces and quotes. No function of that namespace can have
+  the same name, so `blood test "<whole name>" ...` runs exactly these tests. With no names at all, it runs every test.
+- **The times of `--slowest` mislead**, since tests that run in one batch share its time. So the tree shows none.
+- **Runs in one package wait for each other**, and each costs about half a second: 600 small tests took 1.5 s together, and listing them 0.4 s.
+- **Results are cached.** Set `BLOOD_NO_VERDICT_CACHE=1` to measure or to see slow tests again.
+- **`blood check` and `blood test` read saved files only.** The IDE saves all before it runs something.
+- **Before 0.0.22, `blood run` refused a `main` that isn't the package's `entry`**, with "unsupported generics"
+  ([#28](https://github.com/jonnyzzz/ij-blood/issues/28)). That was Blood's bug, not the plugin's.
+
+## What the IDE does
+
+- **The tree hides a namespace until it has started**, so `TestProcess` starts all of them at once. It also hides tests that passed, unless
+  the user turns that off: a run without failures shows only the root.
+- **Don't send `testCount`** when the tree is sent first. The IDE counts the tests twice then.
+- **The gutter finds a test's result by its URL**, from `TestUrls`. It has to be the same in the tree and in `SourceRunMarkers`.
+- **The test runner can't be turned off** in `disabled_plugins.txt`. To see the plugin without it, change its ID in `plugin.xml` in a copy of the ZIP.
+
 ## Tests
 
 | For | Test |
@@ -70,9 +97,28 @@ At Blood's commit `bcce56d`, all 5,931 files parse without problems. In every ei
 the labels and 97.6% of the members lead to a declaration. The test fails somewhat below that. Raise these limits when resolving gets better, and
 don't lower them to make a change pass.
 
+The same test passes with the 6,135 files of Blood 0.0.23.
+
 No test runs the real `blood`: the screenshot tool does. After a change to resolving or to Rename, it is worth it to rename some hundred random
 declarations in packages of a copy of Blood, and to run `blood check` on each result. That found most of Rename's bugs, which no other test had.
 Rename those with a warning too, to see whether it is right. Dialogs and freezes show only in a real IDE with a big project.
+
+### In a real IDE
+
+Before a release, try what changed in an installed IDE with the real `blood`. Each of these runs found something that all tests had missed. The
+screenshot tool does that with a script of its own, such as [tests.txt](screenshots/tool/tests.txt), and prints what it found:
+
+```shell
+./gradlew buildPlugin
+DEMO=<a project> python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/distributions/ij-blood-1.0-dev.zip <script> <folder for pictures>
+```
+
+- **What a script can check:** `error`, `has` (text in a file), `follow` (where a link in the output leads), `console`, `tests` (the rows of the
+  tree) and `dialog`. The commands are in `Shot.java`.
+- **Look at the pictures too.** A run without errors in the log once had an empty tree.
+- **Start with `smart`**, which waits for the index, and `wait` some seconds. On a busy computer, the icons in the gutter come later.
+- **To use another Blood**, put its folder first in `PATH`. The plugin looks there before `~/.blood/bin`.
+- Each run leaves a folder `blood-shot-*` with the log in the temporary folder. Delete it afterwards.
 
 ## Pictures and video
 
@@ -82,6 +128,12 @@ Rename those with a warning too, to see whether it is right. Dialogs and freezes
 ```shell
 ./gradlew buildPlugin
 python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/distributions/ij-blood-1.0-dev.zip
+```
+
+`run.png` comes from `tests.txt` instead, with one more run of the tool:
+
+```shell
+python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/distributions/ij-blood-1.0-dev.zip docs/screenshots/tool/tests.txt docs/screenshots
 ```
 
 The video for YouTube, in 4K with captions, and its thumbnail come from `youtube.txt`. They are too big for the repository, so give it
@@ -100,9 +152,22 @@ The window comes to the front once, for the list of completion. It leaves out Je
   `build.yml`, and the README's table.
 - **Blood's commit** is `BLOOD_COMMIT` in `blood.yml`. The examples in `src/test/testData/blood` are from the same one.
 - **Checksums:** the README says how to add them. Android Studio is listed for Linux, as in CI, and for macOS on ARM.
+- **A new dependency on a part of the IDE**, such as `bundledPlugin`, adds checksums for hundreds of its modules. Check that no old one changed.
+- **The build writes `ivy-*.xml` files itself**, in the order of the files on the disk. The one of the test runner differed between macOS and the
+  Linux of CI, so it is trusted without a checksum. The jars that it lists do have checksums.
+- **Say with which Blood you tested** in the README's part on compatibility.
 - Use no snapshot versions, and pin actions by commit.
 
 ## Releasing
+
+The order that works:
+
+1. Merge the pull request once all its checks have passed, with `RELEASE_NOTES.md` and `change-notes` for the next version in it.
+2. Run **Release** on `main`, and compare the files of the release with the repository's: the version and the ID in `plugin.xml`, and the documents.
+3. Run **Publish to JetBrains Marketplace** with that version. It answers `"approve":false`, since JetBrains reviews each version, so far
+   within a day. [This list](https://plugins.jetbrains.com/api/plugins/37676/updates) has `"approve": true` afterwards.
+
+What to mind:
 
 - **After a change to a workflow or the build, rehearse:** `git push origin main:release-check`, and delete the branch after the run.
 - **Don't push workflow changes to `main` while a release or a rehearsal runs.** GitHub then refuses to create the release.
@@ -110,3 +175,19 @@ The window comes to the front once, for the list of completion. It leaves out Je
 - **Don't rehearse while a release waits to start.** GitHub keeps only one waiting run, and would drop the release.
 - **The files and the tag of a published release are final**, as releases are immutable. A fix needs the next version. Only the notes can
   still be changed.
+
+## Writing about the plugin
+
+- Say "IntelliJ-based IDEs", not "JetBrains IDEs", and name Android Studio.
+- Say that the plugin is unofficial, and don't use Blood's logo as ours.
+- Name only what a published version has.
+
+Where the plugin is mentioned, or should be:
+
+| Where | State on 2026-12-26 |
+|---|---|
+| [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37676-blood-language) | Published |
+| [Blood's first issue](https://github.com/anomalyco/blood/issues/1), which asks for an IDEA plugin | Has a comment with a link |
+| [The author's blog](https://jonnyzzz.com/blog/2026/12/24/blood-plugin-for-intellij/) | Published |
+| [Awesome Blood](https://github.com/hashgraph-online/awesome-blood/pull/10), [#18](https://github.com/jonnyzzz/ij-blood/issues/18) | Open. Only the README's line may change there, and the author has to star two repositories |
+| [Blood's website](https://github.com/anomalyco/blood/issues/3789), [#19](https://github.com/jonnyzzz/ij-blood/issues/19) | Asked, no answer |

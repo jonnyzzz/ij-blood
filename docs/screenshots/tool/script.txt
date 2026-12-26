@@ -46,9 +46,7 @@ wait 2000
 caret test "a discount| in percent"
 wait 1200
 action RunClass
-wait 4000
-snap run
-wait 1500
+wait 5500
 stop
 hide Run
 
