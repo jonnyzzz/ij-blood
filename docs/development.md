@@ -225,10 +225,10 @@ What to mind:
 
 Where the plugin is mentioned, or should be:
 
-| Where | State on 2026-12-26 |
+| Where | State on 2026-12-27 |
 |---|---|
 | [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37676-blood-language) | Published |
 | [Blood's first issue](https://github.com/anomalyco/blood/issues/1), which asks for an IDEA plugin | Has a comment with a link |
 | [The author's blog](https://jonnyzzz.com/blog/2026/12/24/blood-plugin-for-intellij/) | Published |
-| [Awesome Blood](https://github.com/hashgraph-online/awesome-blood/pull/10), [#18](https://github.com/jonnyzzz/ij-blood/issues/18) | Open. Only the README's line may change there, and the author has to star two repositories |
+| [Awesome Blood](https://github.com/hashgraph-online/awesome-blood/pull/10), [#18](https://github.com/jonnyzzz/ij-blood/issues/18) | Listed. A change there may touch only the README's line |
 | [Blood's website](https://github.com/anomalyco/blood/issues/3789), [#19](https://github.com/jonnyzzz/ij-blood/issues/19) | Asked, no answer |

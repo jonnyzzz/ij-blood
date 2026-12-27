@@ -20,7 +20,8 @@ or endorsed by [Anomaly](https://github.com/anomalyco/blood) or JetBrains.
 2. [Install Blood](https://github.com/anomalyco/blood#readme) for the compiler's errors, the standard library, and to run code. The plugin takes
    `blood` from your `PATH`, or else from where its installer puts it. You can choose another one in **Settings | Languages & Frameworks | Blood**.
 
-Or download `ij-blood-<version>.zip` from a [release on GitHub](https://github.com/jonnyzzz/ij-blood/releases), and choose it in
+**The newest builds are in the [releases on GitHub](https://github.com/jonnyzzz/ij-blood/releases/latest).** A new version usually takes up to two
+business days to appear in JetBrains Marketplace. To install a build from GitHub, download `ij-blood-<version>.zip`, and choose it in
 **Settings | Plugins | ⚙ | Install Plugin from Disk...**. [RELEASE_NOTES.md](RELEASE_NOTES.md) says what is new.
 
 Or get an IDE that already has the plugin: [Ratchet IDE](https://ratchet-ide.dev), our experimental, free IntelliJ-based IDE with no AI inside.
