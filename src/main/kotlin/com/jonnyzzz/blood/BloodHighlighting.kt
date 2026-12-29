@@ -32,6 +32,7 @@ object BloodColors {
     @JvmField val LINE_COMMENT = createTextAttributesKey("BLOOD_LINE_COMMENT", Defaults.LINE_COMMENT)
     @JvmField val DOC_COMMENT = createTextAttributesKey("BLOOD_DOC_COMMENT", Defaults.DOC_COMMENT)
     @JvmField val KEYWORD = createTextAttributesKey("BLOOD_KEYWORD", Defaults.KEYWORD)
+    @JvmField val EFFECT = createTextAttributesKey("BLOOD_EFFECT", KEYWORD)
     @JvmField val IDENTIFIER = createTextAttributesKey("BLOOD_IDENTIFIER", Defaults.IDENTIFIER)
     @JvmField val FUNCTION = createTextAttributesKey("BLOOD_FUNCTION", Defaults.FUNCTION_DECLARATION)
     @JvmField val FUNCTION_CALL = createTextAttributesKey("BLOOD_FUNCTION_CALL", Defaults.FUNCTION_CALL)
@@ -92,7 +93,7 @@ class BloodAnnotator : Annotator {
         val key = when (element.elementType) {
             BloodTokens.IDENTIFIER -> identifierColor(element)
             // Those that are names elsewhere, such as `service` and `is`
-            BloodTokens.KEYWORD -> if (element.text in BloodWords.KEYWORDS) null else BloodColors.KEYWORD
+            BloodTokens.KEYWORD -> if (element.text in BloodWords.KEYWORDS) null else if (element.text == "needs" || element.text == "fails") BloodColors.EFFECT else BloodColors.KEYWORD
             else -> null
         } ?: return
         holder.newSilentAnnotation(HighlightSeverity.INFORMATION).textAttributes(key).create()
@@ -176,7 +177,7 @@ class BloodColorSettingsPage : ColorSettingsPage {
             }
         }
 
-        pub fn <fn>largest</fn><<tp>T</tp>: std.<type>Ord</type>>(<param>all</param>: <type>Vec</type><<tp>T</tp>>) -> <tp>T</tp> <kw>fails</kw> { <type>NotFound</type> } {
+        pub fn <fn>largest</fn><<tp>T</tp>: std.<type>Ord</type>>(<param>all</param>: <type>Vec</type><<tp>T</tp>>) -> <tp>T</tp> <effect>needs</effect> { std.sys.<type>Fs</type> } <effect>fails</effect> { <type>NotFound</type> } {
             let <var>sorted</var> = <param>all</param>.<call>sorted</call>()
             <var>sorted</var>.<call>last</call>()?
         }
@@ -192,12 +193,13 @@ class BloodColorSettingsPage : ColorSettingsPage {
         val TAGS = mapOf(
             "attr" to BloodColors.ATTRIBUTE, "type" to BloodColors.TYPE, "fn" to BloodColors.FUNCTION, "tp" to BloodColors.TYPE_PARAMETER,
             "prim" to BloodColors.PRIMITIVE_TYPE, "call" to BloodColors.FUNCTION_CALL, "var" to BloodColors.VARIABLE, "param" to BloodColors.PARAMETER,
-            "field" to BloodColors.FIELD, "const" to BloodColors.CONSTANT, "variant" to BloodColors.VARIANT, "kw" to BloodColors.KEYWORD,
+            "field" to BloodColors.FIELD, "const" to BloodColors.CONSTANT, "variant" to BloodColors.VARIANT, "kw" to BloodColors.KEYWORD, "effect" to BloodColors.EFFECT,
         )
         val DESCRIPTORS = arrayOf(
             AttributesDescriptor("Comments//Line comment", BloodColors.LINE_COMMENT),
             AttributesDescriptor("Comments//Documentation", BloodColors.DOC_COMMENT),
             AttributesDescriptor("Keyword", BloodColors.KEYWORD),
+            AttributesDescriptor("Keyword needs or fails", BloodColors.EFFECT),
             AttributesDescriptor("Identifier", BloodColors.IDENTIFIER),
             AttributesDescriptor("Function declaration", BloodColors.FUNCTION),
             AttributesDescriptor("Function call", BloodColors.FUNCTION_CALL),

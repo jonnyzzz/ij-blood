@@ -3,6 +3,7 @@
 package com.jonnyzzz.blood
 
 import com.intellij.application.options.IndentOptionsEditor
+import com.intellij.codeInsight.AutoPopupController
 import com.intellij.codeInsight.editorActions.SimpleTokenSetQuoteHandler
 import com.intellij.codeInsight.editorActions.TypedHandlerDelegate
 import com.intellij.codeInsight.editorActions.enter.EnterBetweenBracesDelegate
@@ -142,6 +143,15 @@ class QuoteHandler : SimpleTokenSetQuoteHandler(BloodTokens.STRING, BloodTokens.
 
 /** Closes the `${` of a string. */
 class HoleTyping : TypedHandlerDelegate() {
+    /** Shows the services or errors in new braces behind `needs` or `fails`. */
+    override fun checkAutoPopup(char: Char, project: Project, editor: Editor, file: PsiFile): Result {
+        if (char != '{' && char != ' ' || file !is BloodFile) return Result.CONTINUE
+        val offset = editor.caretModel.offset
+        val before = editor.document.charsSequence.subSequence(maxOf(0, offset - 20), offset).toString()
+        if (EFFECT.containsMatchIn(if (char == '{') "$before{" else before)) AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
+        return Result.CONTINUE
+    }
+
     override fun charTyped(char: Char, project: Project, editor: Editor, file: PsiFile): Result {
         if (char != '{' || file !is BloodFile) return Result.CONTINUE
         val offset = editor.caretModel.offset
@@ -150,6 +160,10 @@ class HoleTyping : TypedHandlerDelegate() {
         val token = editor.highlighter.createIterator(offset - 1)
         if (!token.atEnd() && token.tokenType === BloodTokens.HOLE_OPEN) editor.document.insertString(offset, "}")
         return Result.CONTINUE
+    }
+
+    private companion object {
+        val EFFECT = Regex("\\b(needs|fails)\\s*\\{$")
     }
 }
 

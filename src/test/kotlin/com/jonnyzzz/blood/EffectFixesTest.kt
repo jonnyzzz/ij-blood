@@ -39,6 +39,30 @@ class EffectFixesTest : BasePlatformTestCase() {
         check(fails("shop.Bad"), "fn f(n: u64) requires n > 1 { |may(n)? }", "fn f(n: u64) fails { Bad } requires n > 1 { may(n)? }")
     }
 
+    /** Each error has a fix for only that. The compiler only tells of the first. */
+    fun testOthers() {
+        fun fixes(message: String, code: String): List<String> {
+            val text = library + "service Net { fn get() -> u64 fails { Worse } }\nservice Audit { fn note(n: u64) }\nfn both() needs { Net } fails { Bad } {}\n" + code
+            val offset = text.indexOf('|')
+            fun open() = myFixture.configureByText("a.blood", text.removeRange(offset, offset + 1))
+            fun all() = AddEffect.of(message, open()) { offset }!!.let { first -> listOf(null to first) + AddEffect.others(first, myFixture.file).map { it.range.substring(myFixture.file.text) to it.fix } }
+            return all().indices.map { index ->
+                val (place, fix) = all()[index]
+                assertTrue(fix.isAvailable(project, myFixture.editor, myFixture.file))
+                WriteCommandAction.runWriteCommandAction(project) { fix.invoke(project, myFixture.editor, myFixture.file) }
+                (if (place == null) "" else "$place: ") + fix.text + ":" + myFixture.editor.document.text.substringAfterLast("fn f()").substringBefore(" {\n")
+            }
+        }
+        assertEquals(
+            listOf("Add 'Net' to 'needs': needs { Net }", "get: Add 'Worse' to 'fails': fails { Worse }", "Audit: Add 'Audit' to 'needs': needs { Audit }", "may: Add 'Bad' to 'fails': fails { Bad }"),
+            fixes(needs("shop.Net"), "fn f() {\n    |Net.get()?\n    Audit.note(1)\n    may(1)?\n    Net.get()?\n}"),
+        )
+        // One after the other in the same chain, and what the signature has already
+        assertEquals(listOf("Add 'Bad' to 'fails': needs { Net } fails { Bad }", "Worse: Add 'Worse' to 'fails': needs { Net } fails { Worse }"), fixes(fails("shop.Bad"), "fn f() needs { Net } {\n    |may(1)?\n    fail Worse.A\n}"))
+        // Handled, provided, or not passed on
+        assertEquals(1, fixes(fails("shop.Bad"), "fn f() {\n    |may(1)?\n    try { may(2)? } catch { _ => 1 }\n    provide { Audit } { Audit.note(1) }\n    fork { fail Worse.A }\n    quote { Audit.note(1); fail Worse.A }\n}").size)
+    }
+
     /** Not the package that the path starts with. */
     fun testRange() {
         fun shown(message: String, code: String): String? {

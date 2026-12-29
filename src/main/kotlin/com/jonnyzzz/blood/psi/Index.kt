@@ -51,7 +51,7 @@ class Place(val file: VirtualFile, val declaration: Declaration) {
 /** Where each file declares each name, by the name, by the whole path, and by the path of what has it. */
 class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
     override fun getName(): ID<String, List<Declaration>> = NAME
-    override fun getVersion(): Int = 4
+    override fun getVersion(): Int = 6
     override fun dependsOnFileContent(): Boolean = true
     override fun getInputFilter(): FileBasedIndex.InputFilter = DefaultFileTypeSpecificInputFilter(BloodFileType)
     override fun getKeyDescriptor(): KeyDescriptor<String> = EnumeratorStringDescriptor.INSTANCE
@@ -94,6 +94,7 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
                 add(PATH + Paths.join(declaration.container, name))
                 add(MEMBERS + declaration.container)
                 if (declaration.isPrelude) add(PRELUDE)
+                if (declaration.kind == Kind.SERVICE || declaration.kind == Kind.BUNDLE) add(SERVICES)
                 if (isInImpl) add(IMPLEMENTED + declaration.container.substringAfterLast('.'))
             }
         }
@@ -109,6 +110,7 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
         private const val IMPLEMENTED = "+"
         private const val PRELUDE = "*"
         private const val TESTS = "#"
+        private const val SERVICES = "%"
         private const val MAX_NAME = 500
 
         private fun places(key: String, scope: GlobalSearchScope, accepts: (Declaration) -> Boolean): List<Place> {
@@ -151,6 +153,11 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
             CachedValueProvider.Result.create(places(PRELUDE, GlobalSearchScope.allScope(project)) { true }, tracker(project))
         }
 
+        /** All that `needs { .. }` may have, of the project and its libraries. */
+        fun services(project: Project): List<Place> = CachedValuesManager.getManager(project).getCachedValue(project) {
+            CachedValueProvider.Result.create(places(SERVICES, GlobalSearchScope.allScope(project)) { true }, tracker(project))
+        }
+
         fun find(name: String, project: Project, scope: GlobalSearchScope, accepts: (Declaration) -> Boolean): List<NamedElement> {
             val manager = PsiManager.getInstance(project)
             return places(name, scope, accepts).mapNotNull { it.element(manager) }
@@ -167,7 +174,7 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
             }
         }
 
-        fun isName(key: String): Boolean = key.isNotEmpty() && key[0] !in "=@+*#"
+        fun isName(key: String): Boolean = key.isNotEmpty() && key[0] !in "=@+*#%"
 
         /** The names in the namespaces and types right below [path], such as `text` for `std`. */
         fun containersIn(path: String, project: Project): Set<String> {

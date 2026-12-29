@@ -32,7 +32,8 @@ It is a preview, not signed, and may come with an older version of the plugin.
 - Syntax highlighting for `.blood` files, with color settings, also for code inside of strings, such as `"${total(line)}"`
 - Go to Declaration, Find Usages and Rename, for variables, functions, types, fields, variants and more
 - Rename for a function of a trait or a service together with all that implement it, and a warning if the new name is taken or would mean something else
-- Completion of names and keywords, and behind a `.` of what the value, the type or the namespace has
+- Completion of what Blood takes at that place: only services in `needs`, only errors in `fails`, only types behind a `:`, and behind a `.`
+  what the value, the type or the namespace has. In `needs` and `fails`, what the function uses comes first, then what most code has there
 - The standard library of the Blood that you have installed, to navigate to, complete and read
 - The compiler's errors in the editor, while you type and each time a file is opened or saved
 - Icons in the gutter that run a `main` function, a test, or all tests of a file, and show which tests passed
@@ -44,7 +45,8 @@ It is a preview, not signed, and may come with an older version of the plugin.
 - The parameters of a function while you type its arguments
 - Call Hierarchy: who calls a function, and what it calls
 - The warnings of `blood lint` in the editor, with fixes for the simple ones. They appear once the file has no errors
-- Fixes that add a missing service to `needs` and a missing error to `fails`, from what the compiler says
+- Fixes that add a missing service to `needs` and a missing error to `fails`, from what the compiler says. Each error shows at its own line, with a fix for only that
+- A fix that changes an unknown name to the one that the compiler suggests
 - Introduce Variable, which puts an expression into a `let`, and says why if that would change what the code does
 - Extract Function, which turns selected code into a function with the parameters, results, `needs` and `fails` it takes, or says why it can't
 - Change Signature, which adds, removes, reorders and renames parameters, also in calls and implementations
