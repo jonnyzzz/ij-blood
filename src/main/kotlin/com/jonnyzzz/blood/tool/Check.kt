@@ -372,6 +372,7 @@ class CompilerErrors : Annotator {
             for (other in fix?.let { AddEffect.others(it, element) }.orEmpty()) if (told.add(other.message)) holder.newAnnotation(HighlightSeverity.ERROR, other.message).range(other.range).withFix(other.fix).create()
             val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(fix?.range(element) ?: UnknownNames.range(problem.message, element, place.startOffset) ?: named(element, place) ?: place.textRange)
             fix?.let(shown::withFix)
+            for (other in CodeFixes.of(problem.message) { place.takeIf { it.isValid }?.startOffset }) if (other.isAvailable(element.project, null, element)) shown.withFix(other)
             for (name in UnknownNames.suggested(problem.message)) shown.withFix(UseName(problem.message, name) { place.takeIf { it.isValid }?.startOffset })
             shown.create()
         }
