@@ -29,44 +29,58 @@ It is a preview, not signed, and may come with an older version of the plugin.
 
 ## Features
 
-- Syntax highlighting for `.blood` files, with color settings, also for code inside of strings, such as `"${total(line)}"`
-- Go to Declaration, Find Usages and Rename, for variables, functions, types, fields, variants and more
-- Rename for a function of a trait or a service together with all that implement it, and a warning if the new name is taken or would mean something else
+**Reading code**
+
+- Syntax highlighting, with color settings, also for code inside of strings, such as `"${total(line)}"`. `needs` and `fails` have a color of their own
+- Go to Declaration, Go to Implementation, Find Usages, Go to Class and Go to Symbol
+- Call Hierarchy: who calls a function, and what it calls
+- Quick documentation, with the signature, the contract and the `///` comments
+- The standard library of the Blood that you have installed, to navigate to, complete and read
+- Usage counts next to functions and types, such as `3 usages`. A click lists them
+- The types of variables in gray, where the code doesn't say them. **Settings | Editor | Inlay Hints** turns them off
+- The structure view, breadcrumbs and folding
+
+**Writing code**
+
 - Completion of what Blood takes at that place: only services in `needs`, only errors in `fails`, only types behind a `:`, and behind a `.`
   what the value, the type or the namespace has. In `needs` and `fails`, what the function uses comes first, then what most code has there
-- The standard library of the Blood that you have installed, to navigate to, complete and read
+- Templates: `.let`, `.match`, `.if`, `.for`, `.try`, `.return` and `.not` behind an expression, and `main`, `pfn`, `tst`, `iter` and `fori`, each with Tab
+- The parameters of a function while you type its arguments
+- Indents for new lines, comments that go on after Enter, closing quotes, bracket matching and line comments
+- **New | Blood File**, which starts with the namespace, and **New Project | Blood**, for a program, a library or a workspace, made by `blood new`
+
+**Errors and fixes**
+
 - The compiler's errors in the editor, while you type and each time a file is opened or saved
+- The warnings of `blood lint`, with fixes for the simple ones. They appear once the file has no errors
+- A fix for each service that `needs` lacks and each error that `fails` lacks, at the line where it comes from
+- Fixes for other errors, each for only that one: missing arms of a `match`, a missing field, missing functions of an `impl`, an unknown name, a number of
+  another type, a value that has to be moved or cloned, and an error to handle with `try` and `catch`
+- The reason above the code if Blood can't check it, such as a mistake in `package.blood` or a version that isn't installed
+
+**Changing code**
+
+- Rename, also for a function of a trait or a service together with all that implement it, and a warning if the new name is taken or would mean
+  something else
+- Implement Trait, which writes the `impl` for a type in the same file or in a new one
+- Introduce Variable and Extract Function, which say why if they can't keep what the code does. A new function gets the parameters, results, `needs` and
+  `fails` it takes
+- Change Signature, which adds, removes, reorders and renames parameters, also in calls and implementations
+- Safe Delete, which shows a declaration's usages first if there are any
+
+**Running code, and packages**
+
 - Icons in the gutter that run a `main` function, a test, or all tests of a file, and show which tests passed
 - The results of tests as a tree, which leads to the code, compares the two sides of a failed `==`, and can rerun the failed ones
 - Links in the output that lead to the code
-- Usage counts next to functions and types, such as `3 usages`. A click lists them
-- Implement Trait, which writes the `impl` for a type in the same file or in a new one, and a fix that adds the functions an `impl` lacks
-- Go to Implementation, from a trait, a service or one of their functions
-- The parameters of a function while you type its arguments
-- Call Hierarchy: who calls a function, and what it calls
-- The warnings of `blood lint` in the editor, with fixes for the simple ones. They appear once the file has no errors
-- Fixes that add a missing service to `needs` and a missing error to `fails`, from what the compiler says. Each error shows at its own line, with a fix for only that
-- Fixes for other errors, each for only that one: missing arms of a `match`, a missing field, a number of another type, a value that has to be moved or
-  cloned, and an error to handle with `try` and `catch`
-- The types of variables in gray, where the code doesn't say them. **Settings | Editor | Inlay Hints** turns them off
-- Templates: `.let`, `.match`, `.if`, `.for`, `.try`, `.return` and `.not` behind an expression, and `main`, `pfn`, `tst`, `iter` and `fori`, each with Tab
 - Completion in `package.blood` and `workspace.blood`, with Blood's own packages and the access they need, and a menu that runs `blood pkg lock` and others
-- The reason above the code if Blood can't check it, such as a mistake in `package.blood` or a version that isn't installed
-- A fix that changes an unknown name to the one that the compiler suggests
-- Introduce Variable, which puts an expression into a `let`, and says why if that would change what the code does
-- Extract Function, which turns selected code into a function with the parameters, results, `needs` and `fails` it takes, or says why it can't
-- Change Signature, which adds, removes, reorders and renames parameters, also in calls and implementations
-- Safe Delete, which shows a declaration's usages first if there are any
-- Quick documentation, with the signature, the contract and the `///` comments
-- Go to Class and Go to Symbol, the structure view and breadcrumbs
-- **New | Blood File**, which starts with the namespace
-- **New Project | Blood**, for a program, a library or a workspace, made by `blood new`
-- Indents for new lines, comments that go on after Enter, closing quotes, errors for unpaired brackets, bracket matching, folding and line comments
 
 ### Limits
 
 - The plugin finds names by scopes, namespaces and simple types, and doesn't infer types as the compiler does. So a member may lead to several
   places or to none. In Blood's own packages, 98% of them lead to exactly one.
+- After you install another version of Blood, the plugin reads its standard library once, which may take half a minute. Until then, names from it
+  have no completion, and some fixes are missing.
 - While you type, the compiler checks a copy of the package or the workspace, which the plugin keeps in the IDE's caches. If that takes over
   3 seconds or there is more than 200 MB to copy, the errors are those of the saved file. You can turn this off in the settings.
 - To check a file, the plugin runs `blood check`. Before version 0.0.23, Blood keeps its data for that in a folder `.blood` in your project

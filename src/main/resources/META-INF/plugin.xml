@@ -6,8 +6,17 @@
     <description><![CDATA[
     <p>Support for <a href="https://blood-lang.org">Blood</a>, a systems language with typed failures, services and contracts,
     in IntelliJ IDEA, Android Studio and other IntelliJ-based IDEs.</p>
-    <p>The plugin highlights code, finds declarations and usages, renames, completes names and members, shows documentation and the
-    compiler's errors, and runs programs and tests. It reads the standard library from the Blood that you have installed.</p>
+    <ul>
+        <li><b>Read:</b> highlighting, Go to Declaration and Implementation, Find Usages, Call Hierarchy, documentation, and the types of variables in gray</li>
+        <li><b>Write:</b> completion of what fits the place, templates, parameter hints, and New Project</li>
+        <li><b>Fix:</b> the compiler's errors while you type and the warnings of <code>blood lint</code>, with fixes, such as for missing <code>needs</code>
+        and <code>fails</code> or missing arms of a <code>match</code></li>
+        <li><b>Change:</b> Rename, Implement Trait, Introduce Variable, Extract Function, Change Signature and Safe Delete</li>
+        <li><b>Run:</b> programs and tests from the gutter, with a tree of the results</li>
+        <li><b>Packages:</b> completion and commands in <code>package.blood</code></li>
+    </ul>
+    <p>For the compiler's errors, the standard library and to run code, <a href="https://github.com/anomalyco/blood#readme">install Blood</a>. The plugin
+    finds the <code>blood</code> in your <code>PATH</code> or where its installer puts it.</p>
     <p>The source code is <a href="https://github.com/jonnyzzz/ij-blood">on GitHub</a>, where you can also
     <a href="https://github.com/jonnyzzz/ij-blood/issues">report a problem</a>.</p>
     <p>This is an unofficial community plugin by Eugene Petrenko, <a href="https://jonnyzzz.com">jonnyzzz.com</a>. It isn't
