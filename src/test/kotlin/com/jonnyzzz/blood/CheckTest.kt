@@ -25,12 +25,14 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         myFixture.addFileToProject("package.blood", "Package { name: \"p\" }")
         // The tests of saved files count the checks
         BloodSettings.instance.state.isCheckedWhileTyping = false
+        BloodSettings.instance.state.isLinted = false
     }
 
     override fun tearDown() {
         try {
             BloodSettings.instance.state.command = null
             BloodSettings.instance.state.isCheckedWhileTyping = true
+            BloodSettings.instance.state.isLinted = true
         } catch (e: Throwable) {
             addSuppressedException(e)
         } finally {

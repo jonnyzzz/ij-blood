@@ -70,18 +70,28 @@
             <category>Blood</category>
         </intentionAction>
 
+        <callHierarchyProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.CallHierarchyProvider"/>
+        <newProjectWizard.languageGenerator implementation="com.jonnyzzz.blood.features.BloodProjectWizard"/>
+        <directoryProjectGenerator implementation="com.jonnyzzz.blood.features.BloodProjectGenerator"/>
+        <notificationGroup id="Blood" displayType="BALLOON"/>
+
         <internalFileTemplate name="Blood File"/>
         <configurationType implementation="com.jonnyzzz.blood.run.SourceRunConfigurationType"/>
         <runConfigurationProducer implementation="com.jonnyzzz.blood.run.SourceRunProducer"/>
         <runLineMarkerContributor language="Blood" implementationClass="com.jonnyzzz.blood.run.SourceRunMarkers"/>
 
         <annotator language="Blood" implementationClass="com.jonnyzzz.blood.tool.CompilerErrors"/>
+        <annotator language="Blood" implementationClass="com.jonnyzzz.blood.tool.LintWarnings"/>
         <additionalLibraryRootsProvider implementation="com.jonnyzzz.blood.tool.LibraryRoots"/>
         <postStartupActivity implementation="com.jonnyzzz.blood.tool.AddLibrary"/>
         <applicationConfigurable parentId="language" id="com.jonnyzzz.blood" displayName="Blood" instance="com.jonnyzzz.blood.tool.BloodConfigurable"/>
     </extensions>
 
     <actions>
+        <action id="com.jonnyzzz.blood.NewProject" class="com.jonnyzzz.blood.features.NewBloodProject" text="New Blood Project..." description="Create a project with blood new">
+            <add-to-group group-id="FileOpenGroup" anchor="first"/>
+            <add-to-group group-id="WelcomeScreen.QuickStart" anchor="last"/>
+        </action>
         <action id="com.jonnyzzz.blood.NewFile" class="com.jonnyzzz.blood.features.NewBloodFile">
             <add-to-group group-id="NewGroup" anchor="after" relative-to-action="NewFile"/>
         </action>

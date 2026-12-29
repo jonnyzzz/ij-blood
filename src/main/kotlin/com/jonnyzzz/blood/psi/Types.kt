@@ -1,7 +1,9 @@
 package com.jonnyzzz.blood.psi
 
 import com.intellij.psi.PsiComment
+import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiElement
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.util.elementType
 import com.jonnyzzz.blood.BloodElements
@@ -189,7 +191,7 @@ object Types {
         return before as? ReferenceElement
     }
 
-    private fun isClosure(block: PsiElement) = generateSequence(block.firstChild) { it.nextSibling }.take(40).any { it.elementType === BloodTokens.FAT_ARROW }
+    internal fun isClosure(block: PsiElement) = generateSequence(block.firstChild) { it.nextSibling }.take(40).any { it.elementType === BloodTokens.FAT_ARROW }
 
     /** The type of `a` in `a.b`, given the `b`. */
     private fun receiver(member: PsiElement, depth: Int): BloodType? {
@@ -217,8 +219,11 @@ object Types {
     /** Where the type starts that a function returns. */
     fun result(function: PsiElement): PsiElement? = next(function.node.findChildByType(BloodTokens.ARROW)?.psi)
 
-    /** A parameter with the [text] that it is written with, and where its [type] starts, which `self` has none of. */
-    internal class Parameter(val text: String, val type: PsiElement?)
+    /** A parameter with the [text] that it is written with, from [first] to [last], and where its [type] starts, which `self` has none of. The [equals] is in front of its default value. */
+    internal class Parameter(val text: String, val type: PsiElement?, val first: PsiElement, val last: PsiElement, val equals: PsiElement?) {
+        val range: TextRange get() = TextRange(first.textRange.startOffset, last.textRange.endOffset)
+        val name: NamedElement? get() = generateSequence(first) { next(it) }.takeWhile { it !== type }.firstNotNullOfOrNull { part -> part as? NamedElement ?: PsiTreeUtil.findChildOfType(part, NamedElement::class.java) }
+    }
 
     internal fun parameters(function: PsiElement): List<Parameter> {
         val brackets = function.children.firstOrNull { it.elementType === BloodElements.PARAMETERS } ?: return emptyList()
@@ -229,11 +234,13 @@ object Types {
         var angles = 0
         var isInClosure = false
         var isInDefault = false
+        var equals: PsiElement? = null
         fun add() {
             val text = start?.let { brackets.text.substring(it.startOffsetInParent, end!!.startOffsetInParent + end!!.textLength) } ?: return
-            parameters.add(Parameter(text.replace(GAP, " "), type))
+            parameters.add(Parameter(text.replace(GAP, " "), type, start!!, end!!, equals))
             start = null
             type = null
+            equals = null
             angles = 0
             isInClosure = false
             isInDefault = false
@@ -251,7 +258,10 @@ object Types {
             when {
                 // `f: |u8, u8| -> u8 = |a, b| a`
                 isInDefault -> if (sign === BloodTokens.PIPE) isInClosure = !isInClosure && back(part).elementType === BloodTokens.EQ
-                sign === BloodTokens.EQ -> isInDefault = true
+                sign === BloodTokens.EQ -> {
+                    isInDefault = true
+                    equals = part
+                }
                 // The patterns in the `|A, B|` of a type are no parameters
                 sign === BloodTokens.PIPE -> isInClosure = !isInClosure
                 isInClosure -> {}
@@ -497,7 +507,7 @@ object Types {
         !(first.elementType === BloodTokens.KEYWORD && first.text == "match") && next(first).elementType !== BloodTokens.COLON
 
     /** The `(..)` behind [callee], maybe with type arguments between them. */
-    private fun brackets(callee: PsiElement): PsiElement? {
+    internal fun brackets(callee: PsiElement): PsiElement? {
         val sign = next(callee)
         return (if (sign.elementType === BloodTokens.LT) Expressions.typesEnd(sign!!)?.let(::next) else sign)?.takeIf { it.elementType === BloodElements.BLOCK && it.firstChild.elementType === BloodTokens.LPAREN }
     }
@@ -505,6 +515,12 @@ object Types {
     /** What the values in [brackets] start with. */
     private fun values(brackets: PsiElement): List<PsiElement> =
         (listOf(brackets.firstChild) + commas(brackets)).mapNotNull(::next).filter { it.elementType !in CLOSERS && it.elementType !== BloodTokens.COMMA }
+
+    /** Where the values in [brackets] are. */
+    internal fun arguments(brackets: PsiElement): List<TextRange> {
+        val ends = commas(brackets) + brackets.lastChild
+        return values(brackets).map { value -> TextRange(value.textRange.startOffset, back(ends.first { it.textRange.startOffset > value.textRange.startOffset })!!.textRange.endOffset) }
+    }
 
     /** The commas between the values in [brackets], and not those of `f<A, B>(..)` or `|a, b| a + b`. */
     internal fun commas(brackets: PsiElement): List<PsiElement> {
