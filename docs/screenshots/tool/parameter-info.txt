@@ -1,0 +1,36 @@
+# A comment that goes on, completion, and the parameters while one types the arguments: parameter-info.gif
+size 900 470 2
+open main.blood
+smart
+wait 6000
+hide Project
+end
+top 17
+focus
+record
+wait 600
+type \n/// What tea for two costs,
+wait 400
+type \nin cents.
+wait 600
+type \n
+action EditorDeleteToLineStart
+type fn tea_for_two(lines: Vec<cart.Line>) -> u64 fails { cart.EmptyCart } {
+type \ncart.to
+wait 500
+complete
+wait 1200
+action EditorChooseLookupItem
+wait 2200
+type "Ada", 
+wait 1800
+type lines, 
+wait 1800
+type .None
+wait 1800
+action EditorLineEnd
+type ?
+wait 2500
+stop
+has main.blood /// in cents.
+has main.blood     cart.total("Ada", lines, .None)?

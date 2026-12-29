@@ -34,13 +34,18 @@ import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.util.io.NioFiles
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiComment
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
+import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.psi.util.elementType
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodFileType
 import com.jonnyzzz.blood.BloodLexer
 import com.jonnyzzz.blood.BloodTokens
+import com.jonnyzzz.blood.psi.NamedElement
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -88,6 +93,8 @@ data class Diagnostic(val message: String, val path: String, val line: Int, val 
         private const val MAX_TEXT = 4000
         /** The message may have an `at` too, as in `provide it at the root`, so the path is behind the last one. */
         private val PLACE = Regex("^(?:\\[\\w+] rejected )?(.*?)(?: \\([^()]*\\))? at ((?! )(?:(?! at ).)+):(\\d+):(\\d+)(?: \\(expr \\d+\\))?$")
+        /** An error of a whole function, as in `(a.f) at expression 0 (in a.blood:3:1)`. */
+        private val WHOLE = Regex("^(?:\\[\\w+] rejected )?(.*?)(?: \\([^()]*\\))?(?: at expression \\d+)? \\(in ((?:(?! \\(in ).)+):(\\d+):(\\d+)\\)$")
 
         /** Reads the output of `blood check --json`. */
         fun parse(output: String): List<Diagnostic> {
@@ -100,7 +107,8 @@ data class Diagnostic(val message: String, val path: String, val line: Int, val 
                 // Then follows a copy of the code
                 val text = diagnostic.asString.lineSequence().first()
                 // The place is at the end
-                val place = PLACE.matchEntire(if (text.length > MAX_TEXT) text.take(MAX_TEXT / 2) + "..." + text.takeLast(MAX_TEXT / 2) else text) ?: return@mapNotNull null
+                val short = if (text.length > MAX_TEXT) text.take(MAX_TEXT / 2) + "..." + text.takeLast(MAX_TEXT / 2) else text
+                val place = PLACE.matchEntire(short) ?: WHOLE.matchEntire(short) ?: return@mapNotNull null
                 val (message, path, line, column) = place.destructured
                 Diagnostic(message, path, line.toIntOrNull() ?: return@mapNotNull null, column.toIntOrNull() ?: return@mapNotNull null)
             }
@@ -302,10 +310,17 @@ class CompilerErrors : Annotator {
             val place = problem.place
             if (!place.isValid || place.startOffset == place.endOffset || place.endOffset > element.textLength) continue
             val fix = AddEffect.of(problem.message, element) { place.takeIf { it.isValid }?.startOffset }
-            val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(fix?.range(element) ?: place.textRange)
+            val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(fix?.range(element) ?: named(element, place) ?: place.textRange)
             fix?.let(shown::withFix)
             shown.create()
         }
+    }
+
+    /** For an error of a whole function, the compiler tells the start of the comment above it. The name says more. */
+    private fun named(file: PsiFile, place: RangeMarker): TextRange? {
+        val comment = file.findElementAt(place.startOffset)?.takeIf { it.elementType === BloodTokens.DOC_COMMENT } ?: return null
+        val declaration = generateSequence<PsiElement>(comment) { it.nextSibling }.firstOrNull { it !is PsiWhiteSpace && it !is PsiComment } ?: return null
+        return ((declaration as? NamedElement) ?: comment.parent as? NamedElement)?.nameIdentifier?.textRange
     }
 }
 

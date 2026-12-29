@@ -9,6 +9,7 @@ import com.intellij.psi.PsiComment
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiNameIdentifierOwner
+import com.intellij.psi.PsiNamedElement
 import com.intellij.psi.PsiReference
 import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.impl.source.tree.LeafElement
@@ -20,6 +21,7 @@ import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.elementType
+import com.intellij.util.IncorrectOperationException
 import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodFileType
@@ -114,8 +116,10 @@ class ReferenceElement(node: ASTNode) : SourceElement(node) {
     override fun getReferences(): Array<PsiReference> = if (isShorthand(this)) arrayOf(reference, FieldReference(this)) else arrayOf(reference)
 }
 
-/** An `impl`, which has no name of its own. */
-class ImplElement(node: ASTNode) : SourceElement(node) {
+/** An `impl`, which has no name of its own. For the IDE it has one: a list of several shows only the file of each otherwise. */
+class ImplElement(node: ASTNode) : SourceElement(node), PsiNamedElement {
+    override fun setName(name: String): PsiElement = throw IncorrectOperationException("An impl has no name")
+
     override fun getName(): String = listOfNotNull("impl", implementedTrait(this)?.let { "$it for" }, implementedType(this)).joinToString(" ")
 
     override fun getPresentation(): ItemPresentation = object : ItemPresentation {
@@ -127,7 +131,8 @@ class ImplElement(node: ASTNode) : SourceElement(node) {
     override fun getIcon(flags: Int): Icon = AllIcons.Nodes.Class
 }
 
-private fun location(element: PsiElement) = listOf(Paths.namespace(element), element.containingFile.name).filter { it.isNotEmpty() }.joinToString(" in ")
+/** For a function of an `impl`, that says more than its namespace. */
+private fun location(element: PsiElement) = listOf((element.parent?.parent as? ImplElement)?.name ?: Paths.namespace(element), element.containingFile.name).filter { it.isNotEmpty() }.joinToString(" in ")
 
 fun createPsi(node: ASTNode): PsiElement = when {
     node.elementType === BloodElements.IMPL -> ImplElement(node)

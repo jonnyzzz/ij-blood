@@ -90,6 +90,15 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         waitFor(listOf(error))
     }
 
+    /** For a function with a comment, the compiler tells where the comment starts. */
+    fun testErrorOfFunction() {
+        if (SystemInfo.isWindows) return
+        stub("""printf '%s' '{"diagnostics":["[check] rejected type_mismatch: no value (p.f) at expression 0 (in a.blood:2:1)","[check] rejected other: here (p.S) at a.blood:7:1"]}'; exit 1""")
+        val file = myFixture.addFileToProject("a.blood", "namespace p\n/// One,\n/// two.\n@inline\npub fn f() -> u8 {}\n\n/// Three.\nstruct S {}\n")
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        waitFor(listOf("f: type_mismatch: no value", "S: other: here"))
+    }
+
     private fun replace(old: String, new: String) = WriteCommandAction.runWriteCommandAction(project) {
         val document = myFixture.editor.document
         document.setText(document.text.replace(old, new))

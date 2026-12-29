@@ -44,6 +44,7 @@
         <breadcrumbsInfoProvider implementation="com.jonnyzzz.blood.features.SourceBreadcrumbs"/>
         <gotoSymbolContributor implementation="com.jonnyzzz.blood.features.SymbolContributor"/>
         <gotoClassContributor implementation="com.jonnyzzz.blood.features.TypeContributor"/>
+        <vetoRenameCondition implementation="com.jonnyzzz.blood.features.NoRenameOfImpl"/>
         <definitionsScopedSearch implementation="com.jonnyzzz.blood.features.GoToImplementations"/>
         <codeInsight.parameterInfo language="Blood" implementationClass="com.jonnyzzz.blood.features.ParameterInfo"/>
         <lang.findUsagesProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceUsagesProvider"/>

@@ -9,16 +9,19 @@ import com.intellij.ide.util.gotoByName.GotoSymbolModel2
 import com.intellij.ide.util.treeView.smartTree.TreeElement
 import com.intellij.lang.LanguageStructureViewBuilder
 import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.navigation.NavigationItem
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFileFactory
+import com.intellij.psi.PsiNamedElement
 import com.intellij.psi.impl.DebugUtil
-import com.intellij.navigation.NavigationItem
 import com.intellij.psi.search.searches.DefinitionsScopedSearch
+import com.intellij.refactoring.rename.PsiElementRenameHandler
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.jonnyzzz.blood.features.NewBloodFile
 import com.jonnyzzz.blood.features.SourceDocumentation
+import com.jonnyzzz.blood.psi.ImplElement
 import com.jonnyzzz.blood.psi.NamedElement
 import java.io.File
 
@@ -185,10 +188,15 @@ class EditorTest : BasePlatformTestCase() {
             return DefinitionsScopedSearch.search(target).findAll().mapTo(sortedSetOf()) { (it as NavigationItem).run { "${presentation!!.presentableText} ${presentation!!.locationString}" } }
         }
         assertEquals(setOf("impl T for P a in a.blood", "impl a.T for Q b in b.blood"), found("trait |T { fn go(self)\n fn more(self) }"))
-        assertEquals(setOf("go a in a.blood", "go b in b.blood"), found("trait T { fn g|o(self)\n fn more(self) }"))
+        assertEquals(setOf("go impl T for P in a.blood", "go impl a.T for Q in b.blood"), found("trait T { fn g|o(self)\n fn more(self) }"))
         assertEquals(setOf("Real b in b.blood"), found("trait T {}\nservice |S { fn read() }"))
         assertEquals(setOf("read b in b.blood"), found("trait T {}\nservice S { fn re|ad() }"))
         assertEmpty(found("trait T {}\nstruct |P {}"))
+        // The list of the IDE shows the names of elements that have one, and a name isn't there to change
+        found("trait |T { fn go(self) }")
+        val impl = myFixture.file.children.filterIsInstance<ImplElement>().single()
+        assertEquals("impl T for P", (impl as PsiNamedElement).name)
+        assertTrue(PsiElementRenameHandler.isVetoed(impl))
     }
 
     fun testStructure() {
