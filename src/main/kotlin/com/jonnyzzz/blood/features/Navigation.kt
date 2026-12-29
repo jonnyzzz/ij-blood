@@ -15,7 +15,6 @@ import com.intellij.navigation.ItemPresentation
 import com.intellij.navigation.NavigationItem
 import com.intellij.openapi.application.QueryExecutorBase
 import com.intellij.openapi.editor.Editor
-import com.intellij.openapi.util.Condition
 import com.intellij.pom.Navigatable
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
@@ -115,11 +114,6 @@ abstract class DeclarationContributor(private val accepts: (Kind) -> Boolean) : 
 class SymbolContributor : DeclarationContributor({ it != Kind.NAMESPACE })
 
 class TypeContributor : DeclarationContributor({ it.isType })
-
-/** An `impl` has a name only for lists. */
-class NoRenameOfImpl : Condition<PsiElement> {
-    override fun value(element: PsiElement): Boolean = element is ImplElement
-}
 
 /** Go to Implementation, from a trait, a service or one of their functions. The index finds them by the names of the functions. */
 class GoToImplementations : QueryExecutorBase<PsiElement, DefinitionsScopedSearch.SearchParameters>(true) {

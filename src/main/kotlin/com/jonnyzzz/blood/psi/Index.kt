@@ -1,5 +1,6 @@
 package com.jonnyzzz.blood.psi
 
+import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
@@ -153,6 +154,17 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
         fun find(name: String, project: Project, scope: GlobalSearchScope, accepts: (Declaration) -> Boolean): List<NamedElement> {
             val manager = PsiManager.getInstance(project)
             return places(name, scope, accepts).mapNotNull { it.element(manager) }
+        }
+
+        /** The structs and enums of the project. */
+        fun types(project: Project): List<Place> {
+            val scope = GlobalSearchScope.projectScope(project)
+            val names = ArrayList<String>()
+            FileBasedIndex.getInstance().processAllKeys(NAME, { if (isName(it) && it[0].isUpperCase()) names.add(it); true }, scope, null)
+            return names.flatMap { name ->
+                ProgressManager.checkCanceled()
+                places(name, scope) { it.kind == Kind.STRUCT || it.kind == Kind.ENUM }
+            }
         }
 
         fun isName(key: String): Boolean = key.isNotEmpty() && key[0] !in "=@+*#"

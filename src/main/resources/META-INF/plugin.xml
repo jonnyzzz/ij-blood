@@ -44,7 +44,6 @@
         <breadcrumbsInfoProvider implementation="com.jonnyzzz.blood.features.SourceBreadcrumbs"/>
         <gotoSymbolContributor implementation="com.jonnyzzz.blood.features.SymbolContributor"/>
         <gotoClassContributor implementation="com.jonnyzzz.blood.features.TypeContributor"/>
-        <vetoRenameCondition implementation="com.jonnyzzz.blood.features.NoRenameOfImpl"/>
         <definitionsScopedSearch implementation="com.jonnyzzz.blood.features.GoToImplementations"/>
         <codeInsight.parameterInfo language="Blood" implementationClass="com.jonnyzzz.blood.features.ParameterInfo"/>
         <lang.findUsagesProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceUsagesProvider"/>
@@ -59,6 +58,17 @@
         <codeInsight.daemonBoundCodeVisionProvider implementation="com.jonnyzzz.blood.features.UsageCounts"/>
         <lang.documentationProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceDocumentation"/>
         <completion.contributor language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceCompletion"/>
+
+        <intentionAction>
+            <language>Blood</language>
+            <className>com.jonnyzzz.blood.features.ImplementTrait</className>
+            <category>Blood</category>
+        </intentionAction>
+        <intentionAction>
+            <language>Blood</language>
+            <className>com.jonnyzzz.blood.features.ImplementMissing</className>
+            <category>Blood</category>
+        </intentionAction>
 
         <internalFileTemplate name="Blood File"/>
         <configurationType implementation="com.jonnyzzz.blood.run.SourceRunConfigurationType"/>

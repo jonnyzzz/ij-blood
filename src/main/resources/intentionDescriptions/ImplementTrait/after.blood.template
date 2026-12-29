@@ -1,0 +1,9 @@
+trait Priced {
+    fn cents(item: Self) -> u64
+}
+
+impl Priced for Line {
+    fn cents(item: Self) -> u64 {
+        <spot></spot>
+    }
+}
