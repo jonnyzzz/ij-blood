@@ -399,7 +399,10 @@ object Types {
 
     private fun ofParts(parts: List<PsiElement>, depth: Int): BloodType? {
         if (parts.isEmpty() || depth > MAX_DEPTH) return null
-        val signs = parts.indices.filter { parts[it].elementType in SIGNS }
+        // The `<` and `>` of `Vec.new<u8>()` are no operators
+        val arguments = HashSet<PsiElement>()
+        for (part in parts) if (part.elementType === BloodTokens.LT && part !in arguments) Expressions.typesEnd(part)?.let { end -> generateSequence(part) { next(it) }.takeWhile { it !== end }.forEach(arguments::add).also { arguments.add(end) } }
+        val signs = parts.indices.filter { parts[it].elementType in SIGNS && parts[it] !in arguments }
         // A closure
         if (parts[0].elementType === BloodTokens.PIPE || parts[0].text == "||") return null
         val binary = signs.filter { it > 0 && !isPrefixed(parts[it - 1]) }

@@ -91,7 +91,7 @@ class ExtractFunction : RefactoringActionHandler {
  */
 internal class Extraction(val name: String, val range: TextRange, private val head: String, private val call: String, private val attributes: String, private val signature: String, private val body: String, private val end: Int) {
     /** Returns where the name is in the call and in the declaration. */
-    fun apply(document: Document): Pair<Int, Int> {
+    fun apply(document: Document, name: String = this.name): Pair<Int, Int> {
         document.insertString(end, "\n\n${attributes}fn $name$signature {\n$body\n}")
         document.replaceString(range.startOffset, range.endOffset, "$head$name$call")
         val moved = head.length + name.length + call.length - range.length
@@ -177,7 +177,7 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
         val made = made()
         val value = if (isStatements) value() else let {
             checkBorrowed(first, last)
-            type(Types.ofCode(first, last) ?: refuse("The type of the selected code isn't known"), true)
+            type(sure(first, last) ?: refuse("The type of the selected code isn't known"), true)
         }
         if (made.isNotEmpty() && value != null) refuse("The code has a value, and variables that are used later")
         val results = made.map { variable -> 
@@ -189,6 +189,7 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
             1 -> results.single()
             else -> results.joinToString(prefix = "(", postfix = ")")
         }
+        if (!isEnd && (results + listOfNotNull(value)).any(::isBorrowed)) refuse(BORROWED)
         val needs = needs()
         val fails = fails()
         val types = parametersOfOwner(given.map { it.type } + listOfNotNull(result))
@@ -222,6 +223,8 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
         for (part in generateSequence(first) { it.parent }.takeWhile { it !== owner }) {
             val before = back(part)
             if (part.elementType === BloodElements.BLOCK && before != null && before.text in Expressions.NO_CODE && !(before.text == "provide" && isStatements)) refuse("This is no code that runs")
+            // The type in `let a: [u8; 4] = b`
+            if (part.parent.elementType === BloodElements.LET && generateSequence(before) { back(it) }.none { it.elementType === BloodTokens.EQ || it.elementType === BloodTokens.KEYWORD && it.text == "in" }) refuse(SELECT)
             if (part.elementType === BloodElements.PATTERN || part.elementType === BloodElements.ATTRIBUTE || part.elementType === BloodElements.PARAMETERS) refuse(SELECT)
         }
         val own = leaves().firstOrNull { it.elementType === BloodTokens.KEYWORD && (it.text == "Self" || it.text == "self") }
@@ -260,10 +263,28 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
         return found.map { (variable, all) ->
             if (!PsiTreeUtil.isAncestor(owner, variable, true)) refuse("'${variable.name}' belongs to the layer around the function")
             val type = typeOf(variable)
-            val isTaken = !isCopied(variable) && all.any(::isTaken)
-            Given(variable.nameIdentifier!!.text, type, if (isTaken) "move " else if (all.any(::isChanged)) "mut " else "")
+            val isChanged = all.any(::isChanged)
+            val isUsedLater by lazy(LazyThreadSafetyMode.NONE) { isUsedLater(variable) }
+            // What the function only borrows can't be taken from it
+            val isTaken = !isCopied(variable) && isOwned(variable) && (all.any(::isTaken) || !isUsedLater && all.any { back(it)?.text == "match" } && leaves().any { it.text == "move" })
+            // After `b = move a`, `a = []` fills it again
+            if (isTaken && isUsedLater && !isChanged) refuse("A part of '${variable.name}' is taken here, and the rest is used later")
+            Given(variable.nameIdentifier!!.text, type, if (isTaken && !isUsedLater) "move " else if (isChanged) "mut " else "")
         }
     }
+
+    /** One with `mut` has to have a value at the end. */
+    private fun isOwned(variable: NamedElement): Boolean {
+        val parameters = declaration(variable)
+        // `for a in b` only looks at the items, and `for a in move b` takes them
+        if (parameters.firstChild?.text == "for") return generateSequence(parameters.firstChild) { it.nextSibling }.any { it.text == "in" && next(it)?.text == "move" }
+        if (parameters.elementType !== BloodElements.PARAMETERS) return true
+        return Types.parameters(parameters.parent).firstOrNull { it.name == variable }?.text?.startsWith("move ") != false
+    }
+
+    /** Also in the next round of a loop. */
+    private fun isUsedLater(variable: NamedElement): Boolean =
+        mentions.any { it.textRange.startOffset >= range.endOffset && variable(it) == variable } || generateSequence(first) { it.parent }.takeWhile { it !== owner }.any { isLoop(it) && it.textRange.contains(range) && !it.textRange.contains(variable.textRange) }
 
     /** The variables of the code that are used behind it. */
     private fun made(): List<NamedElement> {
@@ -299,9 +320,13 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
         if (before.elementType === BloodTokens.KEYWORD && before!!.text in setOf("mut", "match", "if", "while", "in", "view")) return false
         if (Expressions.calls(mention).any { (callee) -> receiver(callee) == "move" }) return true
         val last = path(mention)
+        // `a.size` is copied, also if `a` can't be
+        if (last !== mention && Types.ofCode(mention, last).let { it == null || isCopied(it) }) return false
         val sign = next(last)
         val parent = mention.parent
-        if (parent.elementType === BloodElements.STRING_LITERAL || before.elementType === BloodTokens.OPERATOR || sign.elementType === BloodTokens.OPERATOR || sign.elementType === BloodTokens.LT || sign.elementType === BloodTokens.GT || sign.elementType === BloodTokens.EQ) return false
+        // A slice of it
+        if (parent.elementType === BloodElements.LET && before.elementType === BloodTokens.EQ && generateSequence(parent.firstChild) { it.nextSibling }.firstOrNull { it.elementType === BloodTokens.COLON }?.let { isBorrowed(text.subSequence(next(it)!!.textRange.startOffset, before!!.textRange.startOffset).trim()) } == true) return false
+        if (generateSequence(parent) { it.parent }.take(2).any { it.elementType === BloodElements.STRING_LITERAL } || before.elementType === BloodTokens.OPERATOR || sign.elementType === BloodTokens.OPERATOR || sign.elementType === BloodTokens.LT || sign.elementType === BloodTokens.GT || sign.elementType === BloodTokens.EQ) return false
         if (sign.elementType === BloodElements.BLOCK && sign!!.firstChild.elementType === BloodTokens.LPAREN || sign.elementType === BloodTokens.KEYWORD && (sign!!.text == "is" || !Expressions.isStart(sign))) return false
         if (parent.elementType === BloodElements.CONTROL) return false
         if (parent.elementType === BloodElements.BLOCK && parent.firstChild.elementType === BloodTokens.LPAREN) {
@@ -319,11 +344,27 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
 
     // Types
 
-    private fun typeOf(variable: NamedElement): String = written(variable) ?: type(Types.ofNamed(variable) ?: refuse("The type of '${variable.name}' isn't known. Write it where the variable is declared"))
+    private fun typeOf(variable: NamedElement): String = written(variable) ?: type(Types.ofNamed(variable)?.takeIf { isSure(declaration(variable)) } ?: refuse("The type of '${variable.name}' isn't known. Write it where the variable is declared"))
+
+    /** What declares [variable]: a `let`, a loop, an arm or the parameters. */
+    private fun declaration(variable: PsiElement): PsiElement = generateSequence(variable.parent) { it.parent }.first { it.elementType !== BloodElements.PATTERN }
+
+    private fun sure(first: PsiElement, last: PsiElement): BloodType? = Types.ofCode(first, last)?.takeIf { generateSequence(first) { it.nextSibling }.takeWhile { it.prevSibling !== last }.all { isSure(it) } }
+
+    /** Whether no function in [code] was found only by its name, which is good enough to go there, and not for a signature. */
+    private fun isSure(code: PsiElement, depth: Int = 0): Boolean = PsiTreeUtil.collectElements(code) { it is ReferenceElement }.all { mention ->
+        !BloodScope.isGuess(mention as ReferenceElement) && isKnownVariant(mention) && (depth == MAX_VARIABLES || variable(mention)?.takeIf { written(it) == null && !PsiTreeUtil.isAncestor(code, it, false) }.let { it == null || isSure(declaration(it), depth + 1) })
+    }
+
+    /** Whether the code around tells whose `.Some` it is. */
+    private fun isKnownVariant(mention: ReferenceElement): Boolean {
+        val dot = back(mention)?.takeIf { it.elementType === BloodTokens.DOT && BloodScope.isLeading(it) } ?: return true
+        return Types.expected(dot).any { BloodScope.member(it, plainName(mention.text), mention).isNotEmpty() }
+    }
 
     /** The type behind the name, which means the same in the new function. */
     private fun written(variable: NamedElement): String? {
-        val pattern = generateSequence(variable.parent) { it.parent }.first { it.elementType !== BloodElements.PATTERN }
+        val pattern = declaration(variable)
         if (pattern.elementType === BloodElements.PARAMETERS) {
             val parameter = Types.parameters(pattern.parent).firstOrNull { it.name == variable } ?: return null
             return parameter.type?.let { text.subSequence(it.textRange.startOffset, parameter.equals?.let(::back)?.textRange?.endOffset ?: parameter.range.endOffset).toString() }
@@ -331,7 +372,7 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
         if (pattern.elementType !== BloodElements.LET || PsiTreeUtil.findChildrenOfType(pattern, NamedElement::class.java).firstOrNull() != variable) return null
         val parts = generateSequence(pattern.firstChild) { it.nextSibling }.toList()
         val colon = parts.firstOrNull { it.elementType === BloodTokens.COLON } ?: return null
-        val end = parts.firstOrNull { it.elementType === BloodTokens.EQ }?.let(::back) ?: pattern.lastChild
+        val end = parts.firstOrNull { it.elementType === BloodTokens.EQ || it.elementType === BloodTokens.KEYWORD && it.text == "in" }?.let(::back) ?: pattern.lastChild
         // `let a: _ = 1`
         return text.subSequence(next(colon)!!.textRange.startOffset, end.textRange.endOffset).toString().takeIf { "_" !in it.split(Regex("\\W+")) }
     }
@@ -340,6 +381,7 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
         fun unknown(): Nothing = refuse(if (isResult) "The type of the selected code isn't known" else "The type of a variable isn't known. Write it where the variable is declared")
         if (depth > MAX_DEPTH || type.name == BloodType.SLICE || type.name.isEmpty()) unknown()
         fun part(index: Int): String = type(type.argument(index) ?: unknown(), isResult, depth + 1)
+        if (type.name == BloodType.TUPLE && type.arguments.isEmpty()) unknown()
         if (type.name == BloodType.TUPLE) return type.arguments.indices.joinToString(prefix = "(", postfix = ")") { part(it) }
         val declared = Types.declarations(type).firstOrNull()
         val name: String = when {
@@ -347,7 +389,9 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
             declared.kind == Kind.TYPE_PARAMETER -> if (declared.parent === owner) declared.name!! else unknown()
             else -> Signatures.shortest(declared, owner)
         }
-        val count = maxOf(type.arguments.size, if (type.isGeneric) declared?.children?.count { it is NamedElement && it.kind == Kind.TYPE_PARAMETER } ?: 1 else 0)
+        val count = maxOf(type.arguments.size, declared?.children?.count { it is NamedElement && it.kind == Kind.TYPE_PARAMETER } ?: if (type.isGeneric) 1 else 0)
+        // The type of `.None` doesn't say of what
+        if (count > 0 && !type.isGeneric) unknown()
         return if (count == 0) name else (0 until count).joinToString(prefix = "$name<", postfix = ">") { part(it) }
     }
 
@@ -355,10 +399,13 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
     private fun isCopied(type: BloodType?, depth: Int = 0): Boolean = type != null && depth < MAX_DEPTH && when {
         type.name == BloodType.TUPLE -> type.arguments.indices.all { isCopied(type.argument(it), depth + 1) }
         type.name in BloodWords.PRIMITIVES -> type.name != BloodType.TEXT && type.name != "buf"
-        else -> Types.declarations(type).let { all -> all.isNotEmpty() && all.all { declared -> declared.attribute("derive")?.text?.let { Regex("\\bCopy\\b").containsMatchIn(it) } == true || declared.path == "std.Option" && isCopied(type.argument(), depth + 1) } }
+        else -> Types.declarations(type).let { all -> all.isNotEmpty() && all.all { declared -> declared.attribute("derive")?.text?.let { Regex("\\bCopy\\b").containsMatchIn(it) } == true || declared.path == "std.Option" } && type.arguments.indices.all { isCopied(type.argument(it), depth + 1) } }
     }
 
     private fun isCopied(variable: NamedElement) = isCopied(Types.ofNamed(variable))
+
+    /** Whether the [type] is that of a view or a slice, and not of an array, as `[u8; 4]` is. */
+    private fun isBorrowed(type: CharSequence) = type.startsWith("view ") || type.startsWith("[") && ';' !in type
 
     /** A part of something can't leave the function that only borrows it. */
     private fun checkBorrowed(first: PsiElement, last: PsiElement) {
@@ -371,10 +418,10 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
     private fun lends(function: NamedElement) = Types.result(function)?.text == "view" || generateSequence(function.firstChild) { it.nextSibling }.takeWhile { it !== BloodScope.body(function) }.any { it.text == "from" }
 
     private fun checkBorrowed(variable: NamedElement) {
-        val let = generateSequence(variable.parent) { it.parent }.first { it.elementType !== BloodElements.PATTERN }
+        val let = declaration(variable)
         // The variables of a loop or a match may be views of a part
         if (let.elementType !== BloodElements.LET || let.lastChild == null) refuse(BORROWED)
-        if (written(variable)?.startsWith("view ") == true) refuse(BORROWED)
+        if (written(variable)?.let(::isBorrowed) == true) refuse(BORROWED)
         checkBorrowed(next(generateSequence(let.firstChild) { it.nextSibling }.firstOrNull { it.elementType === BloodTokens.EQ }) ?: refuse("'${variable.name}' has no value"), let.lastChild)
     }
 
@@ -404,7 +451,7 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
         val called = if (last.elementType === BloodTokens.QUESTION) back(last) else last
         if (called.elementType === BloodElements.BLOCK && Types.callee(called!!)?.let(::targets)?.singleOrNull()?.let { it.kind == Kind.FUNCTION && Types.result(it) == null } == true) return null
         checkBorrowed(start, last)
-        return type(Types.ofCode(start, last) ?: refuse("The type of the last value isn't known"), true)
+        return type(sure(start, last) ?: refuse("The type of the last value isn't known"), true)
     }
 
     // Services and errors
@@ -524,6 +571,7 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
         const val SELECT = "Select whole statements or a whole expression"
         const val BORROWED = "The value may be a part of something that the new function only borrows"
         const val MAX_DEPTH = 10
+        const val MAX_VARIABLES = 4
         val LOOPS = setOf("for", "while", "loop")
         val COMPARING = setOf("==", "!=", "<=", ">=", "..=")
         val CLAUSES = setOf("needs", "fails", "from", "requires", "ensures")

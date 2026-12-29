@@ -163,11 +163,15 @@ class ChangeSignature : ChangeSignatureHandler {
         /** What is wrong with [parameters]. */
         fun problem(project: Project, parameters: List<NewParameter>): String? {
             val names = HashSet<String>()
+            var optional: String? = null
             for (parameter in parameters) {
                 val (parsed, _) = parse(project, parameter.text)
                 if (parsed == null) return if (parameter.text.isBlank()) "Write a parameter as 'name: Type'" else "'${parameter.text}' isn't a parameter. Write it as 'name: Type'"
                 val name = parsed.name?.name ?: return "'${parameter.text}' has no name"
                 if (!names.add(name)) return "There are two parameters '$name'"
+                // Only a closure can follow
+                if (parsed.equals != null) optional = name
+                else if (optional != null && parsed.type.elementType !== BloodTokens.PIPE) return "'$optional' has a default value, so '$name' has to have one too, or to stand before it"
                 if (parameter.old == null) {
                     if (parameter.value.isEmpty() && parsed.equals == null) return "Write what the calls get for '$name'"
                     if (parameter.value.isNotEmpty() && !isValue(project, parameter.value)) return "'${parameter.value}' isn't one value"

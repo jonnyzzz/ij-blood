@@ -358,5 +358,8 @@ internal object Signatures {
     }
 
     private fun means(path: List<String>, target: NamedElement, place: PsiElement): Boolean =
-        BloodScope.byPath(path, place).any { it === target || it.kind == target.kind && it.path == target.path }
+        BloodScope.byPath(path, place).any { it === target || it.kind == target.kind && it.path == target.path } && path.joinToString(".").let { short ->
+            // The IDE also looks in the namespaces around, and the compiler doesn't
+            short == target.path || Paths.join(Paths.namespace(place), short) == target.path || DeclarationIndex.prelude(place.project).any { it.declaration.name == path.first() }
+        }
 }

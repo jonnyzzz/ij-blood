@@ -54,7 +54,7 @@ class ChangeSignatureTest : BasePlatformTestCase() {
     )
 
     /** What a call left out has to be written when something follows it. */
-    fun testDefaults() = check("fn f<caret>(a: u8, b: u8 = 2, c: u8 = 3) {}\nfn g() { f(1); f(1, 5) }\n", "0", "2", "1", "d: u8 := 4", expected = "fn f(a: u8, c: u8 = 3, b: u8 = 2, d: u8) {}\nfn g() { f(1, 3, 2, 4); f(1, 3, 5, 4) }\n")
+    fun testDefaults() = check("fn f<caret>(a: u8, b: u8 = 2, c: u8 = 3) {}\nfn g() { f(1); f(1, 5) }\n", "0", "2", "1", expected = "fn f(a: u8, c: u8 = 3, b: u8 = 2) {}\nfn g() { f(1); f(1, 3, 5) }\n")
 
     fun testLines() = check(
         "fn f<caret>(\n    a: u8, // one\n    b: u8,\n) {}\nfn g() {\n    f(\n        1,\n        2,\n    )\n}\n".replace(" // one", ""), "0", "1", "c: u8 := 3",
@@ -100,6 +100,8 @@ class ChangeSignatureTest : BasePlatformTestCase() {
         for (text in listOf("", "a", "a:", "a: u8, b: u8", "a: u8) {} fn g(", "a: u8 {", "1: u8", "a: u8 // b", "fn: u8")) assertNotNull(text, problem(text))
         for (text in listOf("a: u8", "mut a: Vec<Map<u8, u8>>", "move a: |u8, u8| -> u8", "a: view str = \"b, c\"", "a: (u8, u8)")) assertNull(text, problem(text))
         for (value in listOf("", "1, 2", "1)", "(", "1 // a")) assertNotNull(value, problem("a: u8", value))
+        assertEquals("'a' has a default value, so 'b' has to have one too, or to stand before it", ChangeSignature.problem(project, listOf(NewParameter(0, "a: u8 = 1"), NewParameter(1, "b: u8"))))
+        assertNull(ChangeSignature.problem(project, listOf(NewParameter(0, "a: u8 = 1"), NewParameter(1, "b: |u8| -> u8"))))
         assertEquals("There are two parameters 'a'", ChangeSignature.problem(project, listOf(NewParameter(0, "a: u8"), NewParameter(1, "a: u8"))))
     }
 

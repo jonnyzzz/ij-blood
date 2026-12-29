@@ -51,6 +51,16 @@ class ExtractFunctionTest : BasePlatformTestCase() {
         "struct P { v: Vec<u8>, n: u8 }\nfn f(move v: Vec<u8>, n: u8) -> P { extracted(move v, n) }\n\nfn extracted(move v: Vec<u8>, n: u8) -> P {\n    P { v, n: n }\n}\n",
     )
 
+    /** The function gets only a view of a parameter without `move`. */
+    fun testBorrowed() = assertTrue(extract("struct S { v: u8 }\nfn f(s: S) { «g(.Some(s))»; h() }\n").let { (found, problem) -> assertNull(problem); found != null })
+
+    fun testTakenAndUsed() {
+        checkRefused("struct S { v: T }\nstruct T {}\nfn f(move s: S) { «g(move s.v)»; h(s.w) }", "A part of 's' is taken here, and the rest is used later")
+        check("struct S {}\nfn f(mut s: S) {\n    «g(move s)\n    s = S {}»\n    h(s)\n}\n", "struct S {}\nfn f(mut s: S) {\n    extracted(mut s)\n    h(s)\n}\n\nfn extracted(mut s: S) {\n    g(move s)\n    s = S {}\n}\n")
+    }
+
+    fun testVector() = check("struct Vec<T> {}\nfn Vec.new<T>() -> Vec<T> {}\nfn f() { h(«Vec.new<u8>()») }\n", "struct Vec<T> {}\nfn Vec.new<T>() -> Vec<T> {}\nfn f() { h(extracted()) }\n\nfn extracted() -> Vec<u8> {\n    Vec.new<u8>()\n}\n")
+
     private val effects = "struct E {}\nstruct D {}\nservice S { fn s() }\nservice R { fn r() }\nfn e() -> u8 fails { E } { fail E {} }\nfn n() needs { S } {}\n"
 
     fun testClauses() = check(
