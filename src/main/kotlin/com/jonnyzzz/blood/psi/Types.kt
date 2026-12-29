@@ -1,6 +1,8 @@
 package com.jonnyzzz.blood.psi
 
+import com.intellij.psi.PsiComment
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.util.elementType
 import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodFile
@@ -215,42 +217,58 @@ object Types {
     /** Where the type starts that a function returns. */
     fun result(function: PsiElement): PsiElement? = next(function.node.findChildByType(BloodTokens.ARROW)?.psi)
 
-    /** Where the types of a function's parameters start, by its patterns. The patterns inside a `|T| -> R` type are no parameters. */
-    internal fun parameterTypes(function: PsiElement): List<PsiElement?> {
-        val parameters = function.children.firstOrNull { it.elementType === BloodElements.PARAMETERS } ?: return emptyList()
-        val types = ArrayList<PsiElement?>()
-        var isInLambda = false
+    /** A parameter with the [text] that it is written with, and where its [type] starts, which `self` has none of. */
+    internal class Parameter(val text: String, val type: PsiElement?)
+
+    internal fun parameters(function: PsiElement): List<Parameter> {
+        val brackets = function.children.firstOrNull { it.elementType === BloodElements.PARAMETERS } ?: return emptyList()
+        val parameters = ArrayList<Parameter>()
+        var start: PsiElement? = null
+        var end: PsiElement? = null
+        var type: PsiElement? = null
+        var angles = 0
+        var isInClosure = false
         var isInDefault = false
-        var pattern: PsiElement? = null
-        var part = parameters.node.firstChildNode
-        while (part != null) {
-            val element = part.psi
-            val type = part.elementType
-            when {
-                isInDefault -> {}
-                type === BloodTokens.PIPE -> isInLambda = !isInLambda
-                isInLambda -> {}
-                type === BloodElements.PATTERN -> pattern = element
-                type === BloodTokens.COLON && pattern != null -> {
-                    types.add(next(element))
-                    pattern = null
-                }
-                type === BloodTokens.EQ && pattern != null -> {
-                    types.add(null)
-                    pattern = null
-                    isInDefault = true
-                }
-                type === BloodTokens.COMMA -> {
-                    if (pattern != null) types.add(null)
-                    pattern = null
-                }
-            }
-            if (type === BloodTokens.COMMA && !isInLambda) isInDefault = false
-            part = part.treeNext
+        fun add() {
+            val text = start?.let { brackets.text.substring(it.startOffsetInParent, end!!.startOffsetInParent + end!!.textLength) } ?: return
+            parameters.add(Parameter(text.replace(GAP, " "), type))
+            start = null
+            type = null
+            angles = 0
+            isInClosure = false
+            isInDefault = false
         }
-        if (pattern != null) types.add(null)
-        return types
+        for (part in generateSequence(next(brackets.firstChild)) { next(it) }) {
+            val sign = part.elementType
+            if (sign === BloodTokens.RPAREN) break
+            // While one types, the next parameter may follow an open `<` or `|`
+            if (sign === BloodTokens.COMMA && (!isInClosure && (isInDefault || angles <= 0) || next(part).let { it.elementType === BloodElements.PATTERN && next(it).elementType === BloodTokens.COLON })) {
+                add()
+                continue
+            }
+            if (start == null) if (sign === BloodElements.ATTRIBUTE) continue else start = part
+            end = part
+            when {
+                // `f: |u8, u8| -> u8 = |a, b| a`
+                isInDefault -> if (sign === BloodTokens.PIPE) isInClosure = !isInClosure && back(part).elementType === BloodTokens.EQ
+                sign === BloodTokens.EQ -> isInDefault = true
+                // The patterns in the `|A, B|` of a type are no parameters
+                sign === BloodTokens.PIPE -> isInClosure = !isInClosure
+                isInClosure -> {}
+                sign === BloodTokens.COLON -> if (type == null) type = next(part)
+                sign === BloodTokens.LT -> angles++
+                sign === BloodTokens.GT -> angles--
+                sign === BloodTokens.GT_GT -> angles -= 2
+            }
+        }
+        add()
+        return parameters
     }
+
+    private val GAP = Regex("\\s+")
+
+    /** Where the types of a function's parameters start. */
+    internal fun parameterTypes(function: PsiElement): List<PsiElement?> = parameters(function).map { it.type }
 
     /** What the type parameters of [function] stand for where it is called as `callee<A>(..)` or `a.callee(..)`. */
     private fun known(function: NamedElement, callee: ReferenceElement, depth: Int): Map<PsiElement, BloodType> {
@@ -340,11 +358,9 @@ object Types {
         return at(lambdaParameter(parts(next(pipe)).getOrNull(index)), known(function, callee, depth))
     }
 
-    /** Where the type of one parameter of a `|T, U| -> R` starts, as the parser wraps it in a pattern that also holds `mut`. */
-    private fun lambdaParameter(parameter: PsiElement?): PsiElement? {
-        if (parameter == null || parameter.elementType !== BloodElements.PATTERN) return parameter
-        return generateSequence(parameter.firstChild) { it.nextSibling }.firstOrNull { it.text.isNotBlank() && it.elementType !== BloodTokens.KEYWORD }
-    }
+    /** Where the type of one parameter of a `|T, mut U| -> R` starts, which the parser takes for a pattern. */
+    private fun lambdaParameter(parameter: PsiElement?): PsiElement? =
+        if (parameter.elementType === BloodElements.PATTERN) parameter!!.firstChild.let { if (it is PsiWhiteSpace || it is PsiComment) next(it) else it } else parameter
 
     // Types of expressions with operators. Only numbers have arithmetic, and both sides of it are of one type.
 
@@ -486,17 +502,25 @@ object Types {
         return (if (sign.elementType === BloodTokens.LT) Expressions.typesEnd(sign!!)?.let(::next) else sign)?.takeIf { it.elementType === BloodElements.BLOCK && it.firstChild.elementType === BloodTokens.LPAREN }
     }
 
-    /** What the parts of the values in [brackets] start with. */
-    private fun values(brackets: PsiElement): List<PsiElement> {
-        val values = ArrayList<PsiElement>()
+    /** What the values in [brackets] start with. */
+    private fun values(brackets: PsiElement): List<PsiElement> =
+        (listOf(brackets.firstChild) + commas(brackets)).mapNotNull(::next).filter { it.elementType !in CLOSERS && it.elementType !== BloodTokens.COMMA }
+
+    /** The commas between the values in [brackets], and not those of `f<A, B>(..)` or `|a, b| a + b`. */
+    internal fun commas(brackets: PsiElement): List<PsiElement> {
+        val commas = ArrayList<PsiElement>()
         var part = next(brackets.firstChild)
         var isStart = true
         while (part != null && part.elementType !in CLOSERS) {
-            if (isStart) values.add(part)
-            isStart = part.elementType === BloodTokens.COMMA
-            part = next(if (part.elementType === BloodTokens.LT) Expressions.typesEnd(part) ?: part else part)
+            val type = part.elementType
+            if (type === BloodTokens.COMMA) commas.add(part)
+            if (type === BloodTokens.PIPE && isStart) part = generateSequence(next(part)) { next(it) }.firstOrNull { it.elementType === BloodTokens.PIPE } ?: part
+            else if (type === BloodTokens.LT) part = Expressions.typesEnd(part) ?: part
+            // `move |a, b| a`
+            isStart = type === BloodTokens.COMMA || isStart && type === BloodTokens.KEYWORD
+            part = next(part)
         }
-        return values
+        return commas
     }
 
     /** Whether an operator behind [part] belongs to the value behind it, as in `a * -b`. */
@@ -619,10 +643,23 @@ object Types {
         val target = targets(callee).singleOrNull() ?: return null
         val index = parts(next(brackets.firstChild)).indexOf(first)
         if (target.kind != Kind.FUNCTION) return at(annotation(BloodScope.fields(target).getOrNull(index) ?: return null))
-        // The value in front of the dot is the first argument
-        val dot = back(callee).takeIf { it.elementType === BloodTokens.DOT }
-        val isMethod = dot != null && !BloodScope.isLeading(dot) && targets(back(dot)).let { all -> all.isEmpty() || all.any { !it.kind.isType && it.kind != Kind.NAMESPACE } } && receiver(callee, 0) != null
-        return at(parameterTypes(target).getOrNull(if (isMethod) index + 1 else index) ?: return null, known(target, callee, 0))
+        return at(parameterTypes(target).getOrNull(if (isMethod(callee)) index + 1 else index) ?: return null, known(target, callee, 0))
+    }
+
+    /** Whether [callee] is the `f` of `a.f(..)`, where the value `a` is the first argument, and not that of `std.f(..)` or `A.f(..)`. */
+    internal fun isMethod(callee: PsiElement): Boolean {
+        val dot = back(callee).takeIf { it.elementType === BloodTokens.DOT } ?: return false
+        if (BloodScope.isLeading(dot)) return false
+        val owner = back(dot)
+        return when (owner.elementType) {
+            BloodElements.REFERENCE -> targets(owner!!).let { all ->
+                if (all.isEmpty()) receiver(callee, 0) != null else all.any { !it.kind.isType && it.kind != Kind.NAMESPACE && it.kind != Kind.TYPE_PARAMETER }
+            }
+            BloodTokens.KEYWORD -> owner?.text == "self"
+            // `Vec<u8>.new()`
+            BloodTokens.GT, BloodTokens.GT_GT -> false
+            else -> true
+        }
     }
 
     /** The type of [element], for completion and documentation. */

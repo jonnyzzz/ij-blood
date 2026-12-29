@@ -36,6 +36,7 @@
         <lang.foldingBuilder language="Blood" implementationClass="com.jonnyzzz.blood.BracketFoldingBuilder"/>
         <typedHandler implementation="com.jonnyzzz.blood.HoleTyping"/>
         <enterBetweenBracesDelegate language="Blood" implementationClass="com.jonnyzzz.blood.EnterInBrackets"/>
+        <enterHandlerDelegate implementation="com.jonnyzzz.blood.EnterInComment"/>
         <lineIndentProvider implementation="com.jonnyzzz.blood.SourceIndents"/>
         <fileBasedIndex implementation="com.jonnyzzz.blood.psi.DeclarationIndex"/>
 
@@ -43,6 +44,8 @@
         <breadcrumbsInfoProvider implementation="com.jonnyzzz.blood.features.SourceBreadcrumbs"/>
         <gotoSymbolContributor implementation="com.jonnyzzz.blood.features.SymbolContributor"/>
         <gotoClassContributor implementation="com.jonnyzzz.blood.features.TypeContributor"/>
+        <definitionsScopedSearch implementation="com.jonnyzzz.blood.features.GoToImplementations"/>
+        <codeInsight.parameterInfo language="Blood" implementationClass="com.jonnyzzz.blood.features.ParameterInfo"/>
         <lang.findUsagesProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceUsagesProvider"/>
         <lang.namesValidator language="Blood" implementationClass="com.jonnyzzz.blood.features.BloodNamesValidator"/>
         <targetElementEvaluator language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceTargets"/>

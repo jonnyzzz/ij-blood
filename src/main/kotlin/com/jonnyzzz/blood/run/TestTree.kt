@@ -173,6 +173,7 @@ class TestProcess(private val configuration: SourceRunConfiguration, private val
             if (result.problem != null) {
                 val failed = ServiceMessageBuilder.testFailed(test.name).addAttribute("message", result.problem).addAttribute("details", if (result.rerun.isEmpty()) "" else "Rerun: ${result.rerun}")
                 if (result.isRefused) failed.addAttribute("error", "true")
+                else TestReport.comparison(result.problem)?.let { failed.addAttribute("type", "comparisonFailure").addAttribute("actual", it.actual).addAttribute("expected", it.expected) }
                 say(failed.forTest())
             }
         }

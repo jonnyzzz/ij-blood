@@ -96,7 +96,7 @@ class NamedElement(node: ASTNode) : SourceElement(node), PsiNameIdentifierOwner 
 
     override fun getPresentation(): ItemPresentation = object : ItemPresentation {
         override fun getPresentableText(): String? = title(this@NamedElement)
-        override fun getLocationString(): String = listOf(Paths.namespace(this@NamedElement), containingFile.name).filter { it.isNotEmpty() }.joinToString(" in ")
+        override fun getLocationString(): String = location(this@NamedElement)
         override fun getIcon(unused: Boolean): Icon = kind.icon
     }
 
@@ -114,7 +114,23 @@ class ReferenceElement(node: ASTNode) : SourceElement(node) {
     override fun getReferences(): Array<PsiReference> = if (isShorthand(this)) arrayOf(reference, FieldReference(this)) else arrayOf(reference)
 }
 
+/** An `impl`, which has no name of its own. */
+class ImplElement(node: ASTNode) : SourceElement(node) {
+    override fun getName(): String = listOfNotNull("impl", implementedTrait(this)?.let { "$it for" }, implementedType(this)).joinToString(" ")
+
+    override fun getPresentation(): ItemPresentation = object : ItemPresentation {
+        override fun getPresentableText(): String = name
+        override fun getLocationString(): String = location(this@ImplElement)
+        override fun getIcon(unused: Boolean): Icon = AllIcons.Nodes.Class
+    }
+
+    override fun getIcon(flags: Int): Icon = AllIcons.Nodes.Class
+}
+
+private fun location(element: PsiElement) = listOf(Paths.namespace(element), element.containingFile.name).filter { it.isNotEmpty() }.joinToString(" in ")
+
 fun createPsi(node: ASTNode): PsiElement = when {
+    node.elementType === BloodElements.IMPL -> ImplElement(node)
     Kind.of(node.elementType) != null -> NamedElement(node)
     node.elementType === BloodElements.REFERENCE -> ReferenceElement(node)
     else -> SourceElement(node)

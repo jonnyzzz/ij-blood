@@ -32,7 +32,27 @@ class TestReport(val tests: List<Test>, val refusals: List<String>, val exitCode
     /** [problem] is `null` for a test that passed, and [isRefused] says that the compiler didn't accept it. */
     class Result(val problem: String?, val isRefused: Boolean, val rerun: String, val out: String, val err: String)
 
+    /** The two sides of an `assert a == b` that failed. By convention, the expected one is on the right. */
+    class Comparison(val actual: String, val expected: String)
+
     companion object {
+        private const val FAILURE = "blood failure: assert failed in "
+
+        /** Blood says `1 != 2` or `"a" != "b"` behind the line with the place, and nothing for lists and structs. */
+        fun comparison(problem: String): Comparison? {
+            val start = problem.lastIndexOf(FAILURE)
+            if (start < 0 || start > 0 && problem[start - 1] != '\n') return null
+            val values = problem.substring(start).substringAfter('\n', "").trimEnd('\n')
+            val isText = values.length > 1 && values.startsWith('"') && values.endsWith('"')
+            if (!isText && '\n' in values) return null
+            // A text may have the sign in it, and then nothing tells which one is meant
+            val (actual, expected) = values.split(if (isText) "\" != \"" else " != ").takeIf { it.size == 2 && (isText || it.none(String::isBlank)) } ?: return null
+            if (!isText) return Comparison(actual, expected)
+            // `std.test.expect` puts this in front of both
+            val label = if (actual.startsWith("\"expect: ") && expected.startsWith("expect: ")) "expect: " else ""
+            return Comparison(actual.drop(1).removePrefix(label), expected.dropLast(1).removePrefix(label))
+        }
+
         /** `null` if it is something else, such as a message of a version that knows no `--json`. */
         fun parse(text: String): TestReport? = try {
             val report = JsonParser.parseString(text) as? JsonObject

@@ -71,14 +71,18 @@ object Implementations {
      * All in the project that implement [declared], a function of a trait or a service. They have its name, and the index knows
      * those at once, while a trait such as `Eq` may have mentions in thousands of files.
      */
-    fun of(declared: NamedElement): List<NamedElement> {
+    fun of(declared: NamedElement, scope: GlobalSearchScope = GlobalSearchScope.projectScope(declared.project)): List<NamedElement> {
         val contract = holder(declared) ?: return emptyList()
         val name = declared.name ?: return emptyList()
-        return DeclarationIndex.named(name, GlobalSearchScope.projectScope(declared.project)) { it.kind == Kind.FUNCTION }.mapNotNull { place ->
+        return DeclarationIndex.named(name, scope) { it.kind == Kind.FUNCTION }.mapNotNull { place ->
             ProgressManager.checkCanceled()
             place.element(declared.manager)?.takeIf { function -> holder(function)?.let(::contracts).orEmpty().any { contract in targets(it) } }
         }
     }
+
+    /** The `impl`s of a trait or the layers of a service that have at least one of its functions. Others can only be found by reading all code. */
+    fun ofContract(contract: NamedElement, scope: GlobalSearchScope): Set<PsiElement> =
+        BloodScope.body(contract)?.children.orEmpty().filterIsInstance<NamedElement>().filter { it.kind == Kind.FUNCTION }.flatMap { of(it, scope) }.mapNotNullTo(linkedSetOf(), ::holder)
 
     /** [function] with all that have to have the same name. A library can't be changed, so it isn't a part of that. */
     fun family(function: NamedElement): Set<NamedElement> {

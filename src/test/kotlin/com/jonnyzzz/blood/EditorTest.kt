@@ -14,6 +14,8 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.impl.DebugUtil
+import com.intellij.navigation.NavigationItem
+import com.intellij.psi.search.searches.DefinitionsScopedSearch
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.jonnyzzz.blood.features.NewBloodFile
 import com.jonnyzzz.blood.features.SourceDocumentation
@@ -75,6 +77,16 @@ class EditorTest : BasePlatformTestCase() {
         checkTyping("fn f() {\n    \"http://a\" // {|\n}", "\n", "fn f() {\n    \"http://a\" // {\n    |\n}")
     }
 
+    fun testEnterInComments() {
+        checkTyping("/// a|\nfn f() {}", "\n", "/// a\n/// |\nfn f() {}")
+        checkTyping("struct P {\n    /// a| b\n    x: u8\n}", "\n", "struct P {\n    /// a\n    /// |b\n    x: u8\n}")
+        checkTyping("fn f() {\n    // a| b\n}", "\n", "fn f() {\n    // a\n    // |b\n}")
+        checkTyping("fn f() {\n    // a|\n}", "\n", "fn f() {\n    // a\n    |\n}")
+        checkTyping("|/// a\nfn f() {}", "\n", "\n|/// a\nfn f() {}")
+        checkTyping("//////|\nfn f() {}", "\n", "//////\n|\nfn f() {}")
+        checkTyping("fn f() { \"http:/// a|\" }", "\n", "fn f() { \"http:/// a\n    |\" }")
+    }
+
     fun testNewFile() {
         val names = mapOf(
             "name/a.blood" to "/// A\nnamespace other.name;\n", "name/package.blood" to "Package { name: \"no\" }", "named/package.blood" to "/// P\nPackage {\n    name: \"ui.my-app\"\n}\n",
@@ -117,6 +129,8 @@ class EditorTest : BasePlatformTestCase() {
             val next = (caret until text.length).firstOrNull { !text[it].isWhitespace() }
             // On the line above the `}` that the IDE has put there, one goes down to it
             if (char == '}' && next != null && text[next] == '}') myFixture.editor.caretModel.moveToOffset(next + 1) else myFixture.type(char)
+            // Enter has continued the comment
+            if (char == '\n' && code.substring(0, i).substringAfterLast('\n').startsWith("///")) repeat(4) { myFixture.type('\b') }
             PsiDocumentManager.getInstance(project).commitAllDocuments()
             val file = myFixture.file
             val fresh = PsiFileFactory.getInstance(project).createFileFromText("a.blood", file.language, file.text)
@@ -161,6 +175,20 @@ class EditorTest : BasePlatformTestCase() {
     fun testGoToDeclaration() {
         open("fn f() { g|() }\nfn g() {}")
         assertEquals("g", (GotoDeclarationAction.findTargetElement(project, myFixture.editor, myFixture.caretOffset) as NamedElement).name)
+    }
+
+    fun testGoToImplementation() {
+        myFixture.addFileToProject("b.blood", "namespace b\nimpl a.T for Q { fn go(q: Q) {} }\nlayer Real(): a.S { fn read() {} }\nimpl Other for Q { fn go(q: Q) {} }\n")
+        fun found(code: String): Set<String> {
+            open("namespace a\n$code\nimpl T for P { fn go(p: P) {}\n fn more(p: P) {} }\nfn go() {}\n")
+            val target = generateSequence(myFixture.file.findElementAt(myFixture.caretOffset)) { it.parent }.filterIsInstance<NamedElement>().first()
+            return DefinitionsScopedSearch.search(target).findAll().mapTo(sortedSetOf()) { (it as NavigationItem).run { "${presentation!!.presentableText} ${presentation!!.locationString}" } }
+        }
+        assertEquals(setOf("impl T for P a in a.blood", "impl a.T for Q b in b.blood"), found("trait |T { fn go(self)\n fn more(self) }"))
+        assertEquals(setOf("go a in a.blood", "go b in b.blood"), found("trait T { fn g|o(self)\n fn more(self) }"))
+        assertEquals(setOf("Real b in b.blood"), found("trait T {}\nservice |S { fn read() }"))
+        assertEquals(setOf("read b in b.blood"), found("trait T {}\nservice S { fn re|ad() }"))
+        assertEmpty(found("trait T {}\nstruct |P {}"))
     }
 
     fun testStructure() {
