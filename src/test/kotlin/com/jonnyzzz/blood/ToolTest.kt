@@ -130,9 +130,12 @@ class ToolTest : BasePlatformTestCase() {
 
     fun testDiagnostics() {
         val output = """{"ok":false,"diagnostics":["[load] rejected unbound_name: zz (sub/more.blood) at sub/more.blood:3:27\n --> sub/more.blood:3:27\n  |",
-            "[check] rejected type_mismatch: expected `u64`, found `str` (csv.oops) at pkg/csv/count.blood:503:20 (expr 0)\n   --> x", "no place", 5]}"""
+            "[check] rejected type_mismatch: expected `u64`, found `str` (csv.oops) at pkg/csv/count.blood:503:20 (expr 0)\n   --> x", "no place", 5,
+            "[check] rejected type_mismatch: found `()` (a.f) at expression 0 (in a b/c.blood:3:1)", "[check] unsupported construct: guard at expression 3: no (a.f) (in d.blood:4:5)", "x at expression 0 (in d.blood)"]}"""
         assertEquals(
-            listOf(Diagnostic("unbound_name: zz", "sub/more.blood", 3, 27), Diagnostic("type_mismatch: expected `u64`, found `str`", "pkg/csv/count.blood", 503, 20)), Diagnostic.parse(output),
+            listOf(Diagnostic("unbound_name: zz", "sub/more.blood", 3, 27), Diagnostic("type_mismatch: expected `u64`, found `str`", "pkg/csv/count.blood", 503, 20),
+                Diagnostic("type_mismatch: found `()`", "a b/c.blood", 3, 1), Diagnostic("[check] unsupported construct: guard at expression 3: no", "d.blood", 4, 5)),
+            Diagnostic.parse(output),
         )
         for (broken in listOf("", "{", "[]", "null", "{\"diagnostics\": 1}", "error: no")) assertEmpty(Diagnostic.parse(broken))
     }
@@ -147,6 +150,7 @@ class ToolTest : BasePlatformTestCase() {
             val found = parse("e: $text").single()
             assertEquals(1 to 2, found.line to found.column)
             assertTrue(found.message.length < 5000)
+            assertEquals(3, Diagnostic.parse("{\"diagnostics\":[\"e: $text (in a.blood:3:4)\"]}").single().line)
         }
         val time = (System.nanoTime() - start) / 1_000_000
         assertTrue("$time ms", time < 5_000)

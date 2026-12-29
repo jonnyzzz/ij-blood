@@ -43,6 +43,15 @@ class ClosureParameterTypesTest : BasePlatformTestCase() {
         pub fn std.Vec.map<T, U>(v: Vec<T>, f: |T| -> U) -> Vec<U> {}
     """.trimIndent()
 
+    /** Signs in the types and values of other parameters, which mustn't be taken for those of the closure. */
+    fun testOtherParameters() {
+        val types = "namespace a\nstruct P { <def>x: u8 }\nstruct Q { x: u8 }\nconst A: u32 = 1\n"
+        check(types + "fn P.on(p: P, f: |Self| -> bool) {}\nfn f(p: P) { p.on(|q| q.<use>x > 1) }", others("x"))
+        check(types + "fn on(a: u32 = A | A, f: |P| -> bool) {}\nfn f() { on(1, |q| q.<use>x > 1) }", others("x"))
+        check(types + "fn on(m: Map<|Q, Q| -> P, Q>, f: |Q, view P| -> |Q| -> bool) {}\nfn f() { on(1, |a, b| b.<use>x > 1) }", others("x"))
+        check(types + "fn on(f: |Q, // first\n P| -> bool) {}\nfn f() { on(|a, b| b.<use>x > 1) }", others("x"))
+    }
+
     fun testClosureParameterTypes() {
         // Another `x` in the same file, so that only the type of the closure parameter can tell which one is meant
         val type = "namespace a\nstruct P { <def>x: u8 }\nstruct Q { x: u8 }\n"

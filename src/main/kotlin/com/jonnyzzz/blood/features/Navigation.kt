@@ -13,11 +13,13 @@ import com.intellij.lang.PsiStructureViewFactory
 import com.intellij.navigation.ChooseByNameContributorEx
 import com.intellij.navigation.ItemPresentation
 import com.intellij.navigation.NavigationItem
+import com.intellij.openapi.application.QueryExecutorBase
 import com.intellij.openapi.editor.Editor
 import com.intellij.pom.Navigatable
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.psi.search.searches.DefinitionsScopedSearch
 import com.intellij.psi.util.elementType
 import com.intellij.ui.breadcrumbs.BreadcrumbsProvider
 import com.intellij.util.Processor
@@ -28,10 +30,10 @@ import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodLanguage
 import com.jonnyzzz.blood.psi.BloodScope
 import com.jonnyzzz.blood.psi.DeclarationIndex
+import com.jonnyzzz.blood.psi.ImplElement
+import com.jonnyzzz.blood.psi.Implementations
 import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
-import com.jonnyzzz.blood.psi.implementedTrait
-import com.jonnyzzz.blood.psi.implementedType
 import com.jonnyzzz.blood.psi.title
 import javax.swing.Icon
 
@@ -62,7 +64,7 @@ private class StructureElement(private val element: PsiElement) : StructureViewT
     override fun getPresentableText(): String? = when (element) {
         is PsiFile -> element.name
         is NamedElement -> title(element)
-        else -> implTitle(element)
+        else -> (element as? ImplElement)?.name
     }
 
     override fun getIcon(unused: Boolean): Icon? = when (element) {
@@ -79,9 +81,6 @@ private class StructureElement(private val element: PsiElement) : StructureViewT
     override fun canNavigateToSource(): Boolean = canNavigate()
 }
 
-internal fun implTitle(impl: PsiElement): String =
-    listOfNotNull("impl", implementedTrait(impl)?.let { "$it for" }, implementedType(impl)).joinToString(" ")
-
 internal fun structureChildren(element: PsiElement): List<PsiElement> {
     if (element is NamedElement && element.kind !in OWNERS) return emptyList()
     val scope = if (element is PsiFile) element else BloodScope.body(element) ?: return emptyList()
@@ -95,7 +94,7 @@ class SourceBreadcrumbs : BreadcrumbsProvider {
     override fun acceptElement(element: PsiElement): Boolean =
         element.elementType === BloodElements.IMPL || element is NamedElement && !element.kind.isLocal && element.kind != Kind.NAMESPACE
 
-    override fun getElementInfo(element: PsiElement): String = if (element is NamedElement) title(element) else implTitle(element)
+    override fun getElementInfo(element: PsiElement): String = if (element is NamedElement) title(element) else (element as ImplElement).name
 }
 
 // Go to Symbol and Go to Class
@@ -115,3 +114,17 @@ abstract class DeclarationContributor(private val accepts: (Kind) -> Boolean) : 
 class SymbolContributor : DeclarationContributor({ it != Kind.NAMESPACE })
 
 class TypeContributor : DeclarationContributor({ it.isType })
+
+/** Go to Implementation, from a trait, a service or one of their functions. The index finds them by the names of the functions. */
+class GoToImplementations : QueryExecutorBase<PsiElement, DefinitionsScopedSearch.SearchParameters>(true) {
+    override fun processQuery(parameters: DefinitionsScopedSearch.SearchParameters, consumer: Processor<in PsiElement>) {
+        val element = parameters.element as? NamedElement ?: return
+        val scope = parameters.scope as? GlobalSearchScope ?: GlobalSearchScope.allScope(element.project)
+        val found = when (element.kind) {
+            Kind.TRAIT, Kind.SERVICE -> Implementations.ofContract(element, scope)
+            Kind.FUNCTION -> if (Implementations.holder(element).let { it is NamedElement && it.kind != Kind.LAYER }) Implementations.of(element, scope) else return
+            else -> return
+        }
+        found.all(consumer::process)
+    }
+}

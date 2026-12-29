@@ -1,0 +1,3 @@
+trait <spot>Priced</spot> {
+    fn cents(item: Self) -> u64
+}

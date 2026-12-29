@@ -44,8 +44,11 @@ import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 import javax.swing.JFrame;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JTable;
 import javax.swing.JTree;
 import javax.swing.text.JTextComponent;
 import javax.swing.RootPaneContainer;
@@ -72,6 +75,8 @@ public class Shot implements StartupActivity.DumbAware {
         if (script == null) return;
         this.project = project;
         out = Path.of(System.getenv("SHOT_OUT"));
+        // Another project that the script opens
+        if (System.setProperty("shot.started", "true") != null) return;
         Thread thread = new Thread(() -> {
             try {
                 List<String> lines = Files.readAllLines(Path.of(script));
@@ -103,6 +108,8 @@ public class Shot implements StartupActivity.DumbAware {
     private void prepare() {
         frame = WindowManager.getInstance().getFrame(project);
         frame.setExtendedState(JFrame.NORMAL);
+        // Colors and errors come sooner than after the usual 300 ms, since nobody waits for them here
+        com.intellij.codeInsight.daemon.DaemonCodeAnalyzerSettings.getInstance().setAutoReparseDelay(50);
         frame.setSize(width, height);
         for (String id : ToolWindowManager.getInstance(project).getToolWindowIds()) ToolWindowManager.getInstance(project).getToolWindow(id).hide();
         for (var file : FileEditorManager.getInstance(project).getOpenFiles()) FileEditorManager.getInstance(project).closeFile(file);
@@ -111,7 +118,7 @@ public class Shot implements StartupActivity.DumbAware {
     /** What the IDE says about its license isn't about the plugin. */
     private static void hideLicense(Container parent) {
         for (var child : parent.getComponents()) {
-            if (child.getClass().getName().contains("BalloonImpl") || child.getAccessibleContext() != null && String.valueOf(child.getAccessibleContext().getAccessibleName()).endsWith("Trial")) child.setVisible(false);
+            if (child.getClass().getName().contains("BalloonImpl") && find((Container) child, JComponent.class, x -> x.getClass().getName().contains("ParameterInfo")) == null || child.getAccessibleContext() != null && String.valueOf(child.getAccessibleContext().getAccessibleName()).endsWith("Trial")) child.setVisible(false);
             else if (child instanceof Container inside) hideLicense(inside);
         }
     }
@@ -151,6 +158,16 @@ public class Shot implements StartupActivity.DumbAware {
                 editor.getCaretModel().moveToOffset(start + Math.max(0, text.indexOf('|')));
                 editor.getScrollingModel().scrollToCaret(ScrollType.CENTER);
             });
+            // The text between its two `|`
+            case "select" -> onScreen(() -> {
+                String code = text.replace("\\n", "\n");
+                Editor editor = editor();
+                int start = editor.getDocument().getText().indexOf(code.replace("|", ""));
+                if (start < 0) throw new IllegalStateException("There is no " + text);
+                editor.getSelectionModel().setSelection(start + code.indexOf('|'), start + code.lastIndexOf('|') - 1);
+                editor.getCaretModel().moveToOffset(start + code.lastIndexOf('|') - 1);
+                editor.getScrollingModel().scrollToCaret(ScrollType.CENTER);
+            });
             case "delete" -> onScreen(() -> WriteCommandAction.runWriteCommandAction(project, () -> {
                 var document = editor().getDocument();
                 String unwanted = text.replace("\\n", "\n");
@@ -167,7 +184,8 @@ public class Shot implements StartupActivity.DumbAware {
                         if (c == '\n') CommandProcessor.getInstance().executeCommand(project, () -> EditorActionManager.getInstance().getActionHandler(IdeActions.ACTION_EDITOR_ENTER).execute(editor, null, context), "Enter", null);
                         else TypedAction.getInstance().actionPerformed(editor, c, context);
                     });
-                    Thread.sleep(90);
+                    // A person stops between words, and the IDE uses that to look at the code
+                    Thread.sleep(c == '\n' ? 450 : " ,:(".indexOf(c) >= 0 ? 170 : 75);
                 }
             }
             case "action" -> onScreen(() -> {
@@ -193,6 +211,8 @@ public class Shot implements StartupActivity.DumbAware {
                 frame.toFront();
                 IdeFocusManager.getInstance(project).requestFocus(editor().getContentComponent(), true);
             });
+            // The IDE closes its hints and lists without it
+            case "active" -> { for (int i = 0; !frame.isActive(); i++) { if (i > 100) throw new IllegalStateException("The window has no focus"); Thread.sleep(50); } }
             case "listed" -> onScreen(() -> {
                 if (LookupManager.getActiveLookup(editor()) == null) throw new IllegalStateException("No completion is shown. Has the editor the focus? " + editor().getContentComponent().hasFocus() + ", " + frame.isActive());
             });
@@ -201,6 +221,12 @@ public class Shot implements StartupActivity.DumbAware {
                     if (HighlightInfo.fromRangeHighlighter(shown) instanceof HighlightInfo info && info.getSeverity() == HighlightSeverity.ERROR && info.getDescription().contains(text)) return;
                 }
                 throw new IllegalStateException("There is no error " + text);
+            });
+            case "warning" -> onScreen(() -> {
+                for (var shown : DocumentMarkupModel.forDocument(editor().getDocument(), project, true).getAllHighlighters()) {
+                    if (HighlightInfo.fromRangeHighlighter(shown) instanceof HighlightInfo info && info.getDescription() != null && info.getDescription().contains(text)) { say("ok " + info.getSeverity() + " " + info.getText() + ": " + info.getDescription()); return; }
+                }
+                throw new IllegalStateException("There is no warning " + text);
             });
             case "smart" -> { began = System.nanoTime(); for (int calm = 0; calm < 30; calm++) { if (DumbService.isDumb(project)) { calm = 0; DumbService.getInstance(project).waitForSmartMode(); } Thread.sleep(100); } say("smart after " + (System.nanoTime() - began) / 1_000_000 + " ms"); }
             case "later" -> ApplicationManager.getApplication().invokeLater(() -> {
@@ -213,6 +239,12 @@ public class Shot implements StartupActivity.DumbAware {
                 Thread.sleep(700);
             }
             case "fill" -> inDialog(d -> { var field = find(d, com.intellij.ui.EditorTextField.class, x -> true); field.setText(text); });
+            // `0 1 text` for the second column of the first row
+            case "cell" -> inDialog(d -> { String[] p = text.split(" ", 3); var table = find(d, JTable.class, x -> true); if (table.isEditing()) table.getCellEditor().stopCellEditing(); table.setValueAt(p[2], Integer.parseInt(p[0]), Integer.parseInt(p[1])); });
+            // A line of a list, and `0 text` for the first text field
+            case "pick" -> inDialog(d -> { boolean[] found = {false}; find(d, JList.class, x -> { for (int i = 0; i < x.getModel().getSize(); i++) if (line(x, i).contains(text)) { x.setSelectedIndex(i); found[0] = true; } return found[0]; }); if (!found[0]) throw new IllegalStateException("No list with " + text); });
+            case "field" -> inDialog(d -> { String[] p = text.split(" ", 2); int[] at = {Integer.parseInt(p[0])}; find(d, JTextComponent.class, x -> x.isShowing() && x.isEditable() && at[0]-- == 0).setText(p[1]); });
+            case "plus" -> inDialog(d -> find(d, com.intellij.openapi.actionSystem.impl.ActionButton.class, x -> true).click());
             case "press" -> { began = System.nanoTime(); var d = dialog(""); var button = find(d, JButton.class, x -> text.equals(x.getText()));
                 if (button == null) throw new IllegalStateException("No button " + text);
                 ApplicationManager.getApplication().invokeLater(button::doClick, com.intellij.openapi.application.ModalityState.stateForComponent(d)); }
@@ -259,6 +291,18 @@ public class Shot implements StartupActivity.DumbAware {
                 Thread.sleep(1500);
                 onScreen(() -> { for (var d : com.intellij.execution.ui.RunContentManager.getInstance(project).getAllDescriptors()) { JTree t = find(d.getComponent(), JTree.class, x -> true); if (t == null) { say("no tree in " + d.getDisplayName()); continue; }
                     for (int r = 0; r < t.getRowCount(); r++) t.expandRow(r); for (int r = 0; r < t.getRowCount(); r++) say(d.getDisplayName() + " row " + t.getPathForRow(r).getLastPathComponent()); } }); }
+            // The modules of all open projects, and whether a file belongs to one. Also saves all
+            case "modules" -> onScreen(() -> {
+                for (var open : com.intellij.openapi.project.ProjectManager.getInstance().getOpenProjects()) {
+                    String all = "";
+                    for (var module : com.intellij.openapi.module.ModuleManager.getInstance(open).getModules()) all += module.getName() + " " + java.util.Arrays.toString(com.intellij.openapi.roots.ModuleRootManager.getInstance(module).getContentRootUrls()) + " ";
+                    for (var file : FileEditorManager.getInstance(open).getOpenFiles()) all += file.getName() + (com.intellij.openapi.roots.ProjectFileIndex.getInstance(open).isInContent(file) ? " is" : " is not") + " in the project ";
+                    say("project " + open.getName() + ": " + all);
+                    open.save();
+                }
+            });
+            // Without the question whether a project opens in this window
+            case "windows" -> onScreen(() -> com.intellij.ide.GeneralSettings.getInstance().setConfirmOpenNewProject(com.intellij.ide.GeneralSettings.OPEN_PROJECT_NEW_WINDOW));
             case "end" -> onScreen(() -> editor().getCaretModel().moveToOffset(editor().getDocument().getTextLength()));
             case "save" -> onScreen(() -> FileDocumentManager.getInstance().saveAllDocuments());
             case "snap" -> ApplicationManager.getApplication().invokeAndWait(() -> write(paint(), out.resolve(text + ".png").toFile()), com.intellij.openapi.application.ModalityState.any());
@@ -276,6 +320,8 @@ public class Shot implements StartupActivity.DumbAware {
                 for (var popup : com.intellij.openapi.ui.popup.StackingPopupDispatcher.getInstance().getPopupStream().toList()) {
                     if (popup instanceof com.intellij.ui.popup.list.ListPopupImpl list) { list.handleSelect(true); return; }
                     var list = popup instanceof com.intellij.ui.popup.AbstractPopup p ? com.intellij.util.ui.UIUtil.findComponentOfType(p.getComponent(), javax.swing.JList.class) : null;
+                    // The line with this text, or the selected one
+                    if (list != null && !text.isEmpty()) select(list, text);
                     var enter = list == null ? null : list.getActionForKeyStroke(javax.swing.KeyStroke.getKeyStroke("ENTER"));
                     if (enter != null) { enter.actionPerformed(new java.awt.event.ActionEvent(list, java.awt.event.ActionEvent.ACTION_PERFORMED, "enter")); return; }
                 }
@@ -286,6 +332,14 @@ public class Shot implements StartupActivity.DumbAware {
         }
     }
 
+    private static <T> void select(JList<T> list, String text) {
+        for (int i = 0; i < list.getModel().getSize(); i++) {
+            var line = list.getCellRenderer().getListCellRendererComponent(list, list.getModel().getElementAt(i), i, false, false);
+            if (line instanceof JLabel label && String.valueOf(label.getText()).contains(text)) { list.setSelectedIndex(i); return; }
+        }
+        throw new IllegalStateException("The list has no " + text);
+    }
+
     private volatile long began;
     private void say(String what) { try { Files.writeString(out.resolve("said.txt"), what + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND); } catch (Exception e) { throw new RuntimeException(e); } }
     private static JDialog dialog(String title) { JDialog top = null; for (Window w : Window.getWindows()) if (w.isShowing() && w instanceof JDialog d && d.isModal() && String.valueOf(d.getTitle()).contains(title)) top = d; return top; }
@@ -293,6 +347,15 @@ public class Shot implements StartupActivity.DumbAware {
     private static <T> T find(Container parent, Class<T> type, java.util.function.Predicate<T> accepts) { for (var c : parent.getComponents()) { if (type.isInstance(c) && accepts.test(type.cast(c))) return type.cast(c); if (c instanceof Container in) { T f = find(in, type, accepts); if (f != null) return f; } } return null; }
     private static String allText(Container parent) { String all = ""; for (var c : parent.getComponents()) { if (c instanceof com.intellij.openapi.editor.impl.EditorComponentImpl e) all += e.getEditor().getDocument().getText(); else if (c instanceof Container in) all += allText(in); } return all; }
     private static String texts(Container parent) { String all = ""; for (var c : parent.getComponents()) { if (c instanceof JTextComponent t) all += t.getText().replaceAll("<[^>]*>|\\s+", " ") + " | "; else if (c instanceof JLabel l && l.getText() != null) all += l.getText() + " | "; else if (c instanceof JButton b) all += "[" + b.getText() + "] "; if (c instanceof JTree t) for (int i = 0; i < Math.min(12, t.getRowCount()); i++) all += t.getPathForRow(i).getLastPathComponent() + " | "; if (c instanceof Container in) all += texts(in); } return all; }
+
+    /** What a list shows in one of its lines. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static String line(JList list, int index) {
+        var shown = list.getCellRenderer().getListCellRendererComponent(list, list.getModel().getElementAt(index), index, false, false);
+        var box = new javax.swing.JPanel();
+        box.add(shown);
+        return texts(box) + (shown instanceof com.intellij.ui.SimpleColoredComponent colored ? colored.getCharSequence(false) : "");
+    }
 
     private long milliseconds() {
         return (System.nanoTime() - start) / 1_000_000;

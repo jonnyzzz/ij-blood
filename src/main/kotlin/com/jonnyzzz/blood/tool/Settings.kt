@@ -23,6 +23,7 @@ class BloodSettings : SimplePersistentStateComponent<BloodSettings.Options>(Opti
         var command by string("")
         var isCheckedOnSave by property(true)
         var isCheckedWhileTyping by property(true)
+        var isLinted by property(true)
         var showsLibrary by property(true)
     }
 
@@ -50,6 +51,10 @@ class BloodConfigurable : BoundConfigurable("Blood") {
         row {
             checkBox("Also while typing, before the file is saved").bindSelected(options::isCheckedWhileTyping)
                 .comment("Runs <code>blood check</code> in a copy of the package or the workspace, in the caches of the IDE. Big ones are checked only when saved.")
+        }
+        row {
+            checkBox("Show the warnings of blood lint").bindSelected(options::isLinted)
+                .comment("Runs <code>blood lint</code> after a check without errors. A <code>blood-lint.json</code> next to <code>package.blood</code> turns off single rules.")
         }
         row {
             checkBox("Show the standard library of the installed Blood").bindSelected(options::showsLibrary)

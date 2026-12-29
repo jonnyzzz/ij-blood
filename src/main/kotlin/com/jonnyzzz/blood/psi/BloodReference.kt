@@ -171,9 +171,9 @@ object BloodScope {
         val qualifier = if (before.elementType === BloodTokens.GT || before.elementType === BloodTokens.GT_GT) behindArguments(before) else before
         if (qualifier is ReferenceElement) {
             val path = pathTo(qualifier)
+            // Each of its names would look at all before it
+            if (path != null && path.size > MAX_PATH) return emptyList()
             if (path != null && !isVariable(path.first())) {
-                // Each of its names would make a text of all before it
-                if (path.size > MAX_PATH) return emptyList()
                 byPath(path.map { plainName(it.text) } + name, element).let { if (it.isNotEmpty()) return it }
                 for (owner in targets(qualifier)) {
                     if (owner.kind == Kind.NAMESPACE) continue
@@ -236,14 +236,15 @@ object BloodScope {
 
     private fun scope(from: PsiElement) = GlobalSearchScope.allScope(from.project)
 
-    /** All names of `a.b.c`, up to [last], if they are only names. */
+    /** All names of `a.b.c`, up to [last], if they are only names. Of more than [MAX_PATH], only the last ones. */
     internal fun pathTo(last: ReferenceElement): List<ReferenceElement>? {
         val path = ArrayDeque(listOf(last))
-        while (true) {
+        while (path.size <= MAX_PATH) {
             val dot = back(path.first()).takeIf { it.elementType === BloodTokens.DOT } ?: return path
             if (isLeading(dot)) return null
             path.addFirst(back(dot) as? ReferenceElement ?: return null)
         }
+        return path
     }
 
     private fun isVariable(name: PsiElement): Boolean = variable(name, plainName(name.text))?.kind == Kind.BINDING

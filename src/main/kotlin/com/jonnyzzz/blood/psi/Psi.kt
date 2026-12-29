@@ -9,6 +9,7 @@ import com.intellij.psi.PsiComment
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiNameIdentifierOwner
+import com.intellij.psi.PsiNamedElement
 import com.intellij.psi.PsiReference
 import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.impl.source.tree.LeafElement
@@ -20,6 +21,7 @@ import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.elementType
+import com.intellij.util.IncorrectOperationException
 import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodFileType
@@ -96,7 +98,7 @@ class NamedElement(node: ASTNode) : SourceElement(node), PsiNameIdentifierOwner 
 
     override fun getPresentation(): ItemPresentation = object : ItemPresentation {
         override fun getPresentableText(): String? = title(this@NamedElement)
-        override fun getLocationString(): String = listOf(Paths.namespace(this@NamedElement), containingFile.name).filter { it.isNotEmpty() }.joinToString(" in ")
+        override fun getLocationString(): String = location(this@NamedElement)
         override fun getIcon(unused: Boolean): Icon = kind.icon
     }
 
@@ -114,7 +116,26 @@ class ReferenceElement(node: ASTNode) : SourceElement(node) {
     override fun getReferences(): Array<PsiReference> = if (isShorthand(this)) arrayOf(reference, FieldReference(this)) else arrayOf(reference)
 }
 
+/** An `impl`, which has no name of its own. For the IDE it has one: a list of several shows only the file of each otherwise. */
+class ImplElement(node: ASTNode) : SourceElement(node), PsiNamedElement {
+    override fun setName(name: String): PsiElement = throw IncorrectOperationException("An impl has no name")
+
+    override fun getName(): String = listOfNotNull("impl", implementedTrait(this)?.let { "$it for" }, implementedType(this)).joinToString(" ")
+
+    override fun getPresentation(): ItemPresentation = object : ItemPresentation {
+        override fun getPresentableText(): String = name
+        override fun getLocationString(): String = location(this@ImplElement)
+        override fun getIcon(unused: Boolean): Icon = AllIcons.Nodes.Class
+    }
+
+    override fun getIcon(flags: Int): Icon = AllIcons.Nodes.Class
+}
+
+/** For a function of an `impl`, that says more than its namespace. */
+private fun location(element: PsiElement) = listOf((element.parent?.parent as? ImplElement)?.name ?: Paths.namespace(element), element.containingFile.name).filter { it.isNotEmpty() }.joinToString(" in ")
+
 fun createPsi(node: ASTNode): PsiElement = when {
+    node.elementType === BloodElements.IMPL -> ImplElement(node)
     Kind.of(node.elementType) != null -> NamedElement(node)
     node.elementType === BloodElements.REFERENCE -> ReferenceElement(node)
     else -> SourceElement(node)

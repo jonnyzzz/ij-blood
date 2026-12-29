@@ -34,13 +34,18 @@ import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.util.io.NioFiles
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiComment
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
+import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.psi.util.elementType
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodFileType
 import com.jonnyzzz.blood.BloodLexer
 import com.jonnyzzz.blood.BloodTokens
+import com.jonnyzzz.blood.psi.NamedElement
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -88,6 +93,8 @@ data class Diagnostic(val message: String, val path: String, val line: Int, val 
         private const val MAX_TEXT = 4000
         /** The message may have an `at` too, as in `provide it at the root`, so the path is behind the last one. */
         private val PLACE = Regex("^(?:\\[\\w+] rejected )?(.*?)(?: \\([^()]*\\))? at ((?! )(?:(?! at ).)+):(\\d+):(\\d+)(?: \\(expr \\d+\\))?$")
+        /** An error of a whole function, as in `(a.f) at expression 0 (in a.blood:3:1)`. */
+        private val WHOLE = Regex("^(?:\\[\\w+] rejected )?(.*?)(?: \\([^()]*\\))?(?: at expression \\d+)? \\(in ((?:(?! \\(in ).)+):(\\d+):(\\d+)\\)$")
 
         /** Reads the output of `blood check --json`. */
         fun parse(output: String): List<Diagnostic> {
@@ -100,7 +107,8 @@ data class Diagnostic(val message: String, val path: String, val line: Int, val 
                 // Then follows a copy of the code
                 val text = diagnostic.asString.lineSequence().first()
                 // The place is at the end
-                val place = PLACE.matchEntire(if (text.length > MAX_TEXT) text.take(MAX_TEXT / 2) + "..." + text.takeLast(MAX_TEXT / 2) else text) ?: return@mapNotNull null
+                val short = if (text.length > MAX_TEXT) text.take(MAX_TEXT / 2) + "..." + text.takeLast(MAX_TEXT / 2) else text
+                val place = PLACE.matchEntire(short) ?: WHOLE.matchEntire(short) ?: return@mapNotNull null
                 val (message, path, line, column) = place.destructured
                 Diagnostic(message, path, line.toIntOrNull() ?: return@mapNotNull null, column.toIntOrNull() ?: return@mapNotNull null)
             }
@@ -119,15 +127,22 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
     /** The place moves along with the text. */
     class Problem(val message: String, val place: RangeMarker)
 
+    /** From `blood lint`. */
+    class Warning(val finding: Finding, val place: RangeMarker)
+
     /** [places] are the names that `blood` may have for the file. [texts] aren't saved yet, and are by their paths in the folder [all]. */
     private class Request(val all: Path, val folder: Path, val path: String, val places: Set<String>, val document: Document, val stamp: Long, val texts: Map<Path, String>)
 
     private val problems = ConcurrentHashMap<VirtualFile, List<Problem>>()
+    private val warnings = ConcurrentHashMap<VirtualFile, List<Warning>>()
     private val waiting = ConcurrentHashMap.newKeySet<VirtualFile>()
 
     /** The compiler uses all cores and much memory, so there is only one at a time. */
     private val mutex = Mutex()
     @Volatile private var isTooSlow = false
+
+    /** Nanoseconds that `blood lint` took last. */
+    @Volatile private var lintTime = 0L
 
     /** The first check in a copy has to make it, and `blood` knows nothing yet. So only two slow ones in a row count. */
     @Volatile private var slowInCopy = 0
@@ -166,9 +181,15 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
     }
 
     fun problems(file: VirtualFile): List<Problem> = problems[file].orEmpty()
+    fun warnings(file: VirtualFile): List<Warning> = warnings[file].orEmpty()
 
     fun forget(file: VirtualFile) {
         problems.remove(file)?.forEach { it.place.dispose() }
+        forgetWarnings(file)
+    }
+
+    private fun forgetWarnings(file: VirtualFile) {
+        warnings.remove(file)?.forEach { it.place.dispose() }
     }
 
     /** Whether a check runs or waits. */
@@ -180,9 +201,15 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
     fun settingsChanged() {
         isTooSlow = false
         slowInCopy = 0
+        lintTime = 0
         val files = FileEditorManager.getInstance(project).openFiles.filter { it.fileType === BloodFileType }
-        if (BloodSettings.instance.state.isCheckedOnSave) return files.forEach { request(it) }
+        if (!BloodSettings.instance.state.isLinted) warnings.keys.toList().forEach(::forgetWarnings)
+        if (BloodSettings.instance.state.isCheckedOnSave) {
+            files.forEach(::refresh)
+            return files.forEach { request(it) }
+        }
         problems.keys.toList().forEach(::forget)
+        warnings.keys.toList().forEach(::forget)
         files.forEach(::refresh)
     }
 
@@ -219,8 +246,9 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         val request = (if (isTyped) constrainedReadAction(ReadConstraint.withDocumentsCommitted(project)) { prepare(file, true) } else readAction { prepare(file, false) }) ?: return false
         val command = Toolchain.find() ?: return false
         val start = System.nanoTime()
+        val folder: Path
         val output = try {
-            val folder = if (isTyped) (copy(request) ?: return false).target.resolve(request.all.relativize(request.folder)) else request.folder
+            folder = if (isTyped) (copy(request) ?: return false).target.resolve(request.all.relativize(request.folder)) else request.folder
             Toolchain.run(command, folder, listOf("check", "--json", "--all-errors", request.path), TIMEOUT)
         } catch (e: ExecutionException) {
             logger<Checks>().info("blood check didn't start: ${e.message}")
@@ -239,13 +267,46 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
             logger<Checks>().warn("blood check took over ${TIMEOUT / 1000} s, so it won't run again until the project is reopened")
             return false
         }
-        val found = Diagnostic.parse(output.stdout).filter { it.path in request.places }.take(MAX_SHOWN)
-        return readAction {
+        val all = Diagnostic.parse(output.stdout)
+        val found = all.filter { it.path in request.places }.take(MAX_SHOWN)
+        val isNew = readAction {
             // For another text, the places would be wrong. It has a check of its own
             if (!file.isValid || request.document.modificationStamp != request.stamp || !isShown(file)) return@readAction false
             val before = problems[file].orEmpty()
             val now = found.mapNotNull { diagnostic -> diagnostic.range(request.document)?.let { Problem(diagnostic.message, request.document.createRangeMarker(it)) } }
             problems[file] = now
+            before.forEach { it.place.dispose() }
+            before.isNotEmpty() || now.isNotEmpty()
+        }
+        // With errors, `blood lint` says nothing else, and the old warnings stay
+        if (output.exitCode != 0 || all.isNotEmpty() || !canLint(isTyped)) return isNew
+        show(file, isNew)
+        return lint(file, request, command, folder)
+    }
+
+    private fun canLint(isTyped: Boolean) = BloodSettings.instance.state.isLinted && lintTime < if (isTyped) SLOW_LINT_WHILE_TYPING else SLOW_LINT
+
+    /** Runs `blood lint`, which looks at one file but needs the types of all that it uses. */
+    private suspend fun lint(file: VirtualFile, request: Request, command: Path, folder: Path): Boolean {
+        val start = System.nanoTime()
+        val output = try {
+            Toolchain.run(command, folder, listOf("lint", "--json", request.path), LINT_TIMEOUT)
+        } catch (e: ExecutionException) {
+            logger<Checks>().info("blood lint didn't start: ${e.message}")
+            return false
+        }
+        lintTime = System.nanoTime() - start
+        if (output.isTimeout) {
+            logger<Checks>().info("blood lint took over ${LINT_TIMEOUT / 1000} s, so it won't run again until the project is reopened")
+            return false
+        }
+        val found = Finding.parse(output.stdout)?.filter { it.path == null || it.path in request.places }?.take(MAX_SHOWN) ?: return false
+        return constrainedReadAction(ReadConstraint.withDocumentsCommitted(project)) {
+            if (!file.isValid || request.document.modificationStamp != request.stamp || !isShown(file) || !BloodSettings.instance.state.isLinted) return@constrainedReadAction false
+            val source = PsiManager.getInstance(project).findFile(file) as? BloodFile ?: return@constrainedReadAction false
+            val before = warnings[file].orEmpty()
+            val now = found.mapNotNull { finding -> finding.range(source, request.document)?.let { Warning(finding, request.document.createRangeMarker(it)) } }
+            warnings[file] = now
             before.forEach { it.place.dispose() }
             before.isNotEmpty() || now.isNotEmpty()
         }
@@ -281,6 +342,11 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
 
     private companion object {
         const val TIMEOUT = 60_000
+        const val LINT_TIMEOUT = 20_000
+
+        /** Nanoseconds. */
+        const val SLOW_LINT = LINT_TIMEOUT * 1_000_000L
+        const val SLOW_LINT_WHILE_TYPING = 1_500_000_000L
 
         /** Milliseconds without typing before a check. */
         const val PAUSE = 500L
@@ -302,10 +368,17 @@ class CompilerErrors : Annotator {
             val place = problem.place
             if (!place.isValid || place.startOffset == place.endOffset || place.endOffset > element.textLength) continue
             val fix = AddEffect.of(problem.message, element) { place.takeIf { it.isValid }?.startOffset }
-            val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(fix?.range(element) ?: place.textRange)
+            val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(fix?.range(element) ?: named(element, place) ?: place.textRange)
             fix?.let(shown::withFix)
             shown.create()
         }
+    }
+
+    /** For an error of a whole function, the compiler tells the start of the comment above it. The name says more. */
+    private fun named(file: PsiFile, place: RangeMarker): TextRange? {
+        val comment = file.findElementAt(place.startOffset)?.takeIf { it.elementType === BloodTokens.DOC_COMMENT } ?: return null
+        val declaration = generateSequence<PsiElement>(comment) { it.nextSibling }.firstOrNull { it !is PsiWhiteSpace && it !is PsiComment } ?: return null
+        return ((declaration as? NamedElement) ?: comment.parent as? NamedElement)?.nameIdentifier?.textRange
     }
 }
 

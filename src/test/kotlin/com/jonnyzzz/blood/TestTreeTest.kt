@@ -72,16 +72,19 @@ class TestTreeTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() 
     fun testTree() {
         if (SystemInfo.isWindows) return
         // One name with a dot, which only the code can tell from a namespace
-        myFixture.addFileToProject("a.blood", "namespace p.r#test\ntest \"a.b works\" { }\ntest \"no\" { }\ntest \"bad\" { }\n")
-        val listed = arrayOf("p.test.a.b works", "p.test.no", "p.test.bad", "q.later").map { choice(it, null) }.toTypedArray()
+        myFixture.addFileToProject("a.blood", "namespace p.r#test\ntest \"a.b works\" { }\ntest \"no\" { }\ntest \"bad\" { }\ntest \"differs\" { }\n")
+        val listed = arrayOf("p.test.a.b works", "p.test.no", "p.test.differs", "p.test.bad", "q.later").map { choice(it, null) }.toTypedArray()
         val result = report(choice("p.test.a.b works", "Complete"), choice("p.test.no", "Failed", ""","detail":"a.blood:3: 1 != 2\n'|]\n","stderr":"seen""""),
+            choice("p.test.differs", "Failed", ""","detail":"blood failure: assert failed in p:p.test.differs (a.blood:5)\n\"'a|'\" != \"b\"\n""""),
             choice("p.test.bad", null, refusal = "no such name"), choice("q.later", null), code = 1)
         run(stub(report(*listed), result, code = 1)) { console ->
-            assertEquals("p.test(a.b works passed, no failed, bad failed), q(later ignored)", tree(root(console)))
-            assertEquals(4, console.resultsViewer.totalTestCount)
+            assertEquals("p.test(a.b works passed, no failed, differs failed, bad failed), q(later ignored)", tree(root(console)))
+            assertEquals(5, console.resultsViewer.totalTestCount)
             assertEquals(listOf("test . --list --json", "test . --json"), asked())
             val tests = root(console).allTests.filterIsInstance<SMTestProxy>()
             assertTrue(tests.single { it.name == "no" }.errorMessage!!.contains("1 != 2\n'|]"))
+            assertNull(tests.single { it.name == "no" }.diffViewerProvider)
+            assertEquals("'a|' to b", tests.single { it.name == "differs" }.diffViewerProvider!!.run { "$right to $left" })
             val scope = com.intellij.psi.search.GlobalSearchScope.allScope(project)
             fun at(name: String) = tests.single { it.name == name }.getLocation(project, scope)?.psiElement as NamedElement?
             assertEquals("a.b works", at("a.b works")!!.name)
@@ -140,6 +143,20 @@ class TestTreeTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() 
         for (other in listOf("", "null", "[]", "3", "{", "{}", """{"choices":3}""", """{"choices":[3]}""", """{"choices":[{}],"exit_code":"x"}""")) assertNull(other, TestReport.parse(other))
         val timeout = TestReport.parse(report(choice("a", "Timeout")))!!.tests.single().result!!
         assertEquals("Timeout", timeout.problem)
+    }
+
+    /** With the messages of Blood 0.0.23 and 0.0.26. */
+    fun testComparison() {
+        val head = "blood failure: assert failed in eq:eq.t (a.blood:12)\n"
+        fun parts(problem: String) = TestReport.comparison(problem)?.let { it.actual to it.expected }
+        assertEquals("3" to "4", parts("${head}3 != 4"))
+        assertEquals("3" to "4", parts("printed 1 != 2\n${head}3 != 4\n"))
+        assertEquals("a != b" to "c", parts("$head\"a != b\" != \"c\"\n"))
+        assertEquals("one\ntwo\n" to "one\nthree\n", parts("$head\"one\ntwo\n\" != \"one\nthree\n\"\n"))
+        assertEquals("" to "c", parts("$head\"expect: \" != \"expect: c\""))
+        assertEquals("expect: a" to "c", parts("$head\"expect: a\" != \"c\""))
+        for (other in listOf(head, "", "1 != 2", "${head}3 >= 2", "${head}3 == 3", "$head\"a\" != \"b\" != \"c\"", "$head\"", "${head}1 != 2 != 3", "blood trap: 1 != 2",
+            "${head}expect mismatch at a.blood:25:\n--- expected\n+++ actual\n@@ -1 +1 @@\n-a != b\n+c")) assertNull(other, parts(other))
     }
 
     fun testCommands() {

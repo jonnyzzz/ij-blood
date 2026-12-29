@@ -33,6 +33,7 @@ import com.jonnyzzz.blood.BloodWords
 import com.jonnyzzz.blood.psi.BloodScope
 import com.jonnyzzz.blood.psi.DeclarationIndex
 import com.jonnyzzz.blood.psi.FieldReference
+import com.jonnyzzz.blood.psi.ImplElement
 import com.jonnyzzz.blood.psi.Implementations
 import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
@@ -70,9 +71,9 @@ class SourceTargets : TargetElementEvaluatorEx2() {
     override fun getElementByReference(reference: PsiReference, flags: Int): PsiElement? = (reference as? FieldReference)?.element as? NamedElement
 }
 
-/** A namespace is in many files, and a test's name is a text. */
+/** A namespace is in many files, a test's name is a text, and an `impl` has a name only for lists. */
 class RenameVeto : Condition<PsiElement> {
-    override fun value(element: PsiElement): Boolean = element is NamedElement && (element.kind == Kind.NAMESPACE || element.kind == Kind.TEST)
+    override fun value(element: PsiElement): Boolean = element is ImplElement || element is NamedElement && (element.kind == Kind.NAMESPACE || element.kind == Kind.TEST)
 }
 
 /** Finds the usages of what implements a function of a trait or of a service together with those of the function. */

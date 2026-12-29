@@ -15,11 +15,17 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `psi/BloodReference.kt` | What a name means: variables, then paths, then members |
 | `psi/Implementations.kt` | Which functions implement one of a trait or a service |
 | `psi/Types.kt`, `psi/Members.kt` | Simple types of expressions, and all that a type or a namespace has |
+| `features/ImplementTrait.kt` | Implement Trait and the missing functions of an `impl`. `Signatures` writes those as another file needs them |
+| `features/ExtractFunction.kt` | Extract Function. `Extraction.of` says what the new function takes and returns, or why it can't be made |
+| `features/ChangeSignature.kt` | Change Signature: the dialog, and what changes in declarations, calls and implementations |
+| `features/CallHierarchy.kt` | Callers and callees. Names that are only a guess don't count as callees |
+| `features/NewProject.kt` | New Project, for IntelliJ IDEA, for small IDEs and, as an action, for Android Studio. All of them run `blood new` |
 | `features/`, `Editing.kt` | The IDE's features, registered in `plugin.xml` |
 | `run/Commands.kt`, `run/Run.kt` | The commands behind the icons in the gutter, and running them in a plain console |
 | `run/TestRuns.kt` | What `blood test --json` says, and the way to the tree of tests, if the IDE has one |
 | `run/TestTree.kt` | Runs `blood test --list --json` for the names, then one `blood test --json`, and fills the IDE's tree of tests |
 | `tool/Check.kt` | Runs `blood check` and shows its errors |
+| `tool/Lint.kt` | The warnings of `blood lint`, which runs after a check without errors, and their fixes |
 | `tool/EffectFixes.kt` | Fixes for a missing `needs` or `fails`, from the text of the compiler's errors |
 | `tool/Mirror.kt` | The copy of a package or a workspace with the text of the editors, for the checks while someone types |
 | `tool/Library.kt` | The standard library. An installed Blood has no sources of it, so this puts them together from `blood map` and `blood show`, once for each version, in the IDE's caches |
@@ -72,6 +78,12 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 - **`blood check` and `blood test` read saved files only.** The IDE saves all before it runs something.
 - **In a workspace, errors have paths from the folder of `workspace.blood`**, also if `blood check` runs in a package. But for a package that isn't a
   member, they start at the package. `Checks` accepts both.
+- **An error of a whole function has its place in another form** in 0.0.23: `(a.f) at expression 0 (in a.blood:3:1)`, where 3:1 is the start of the
+  comment above the function. 0.0.26 names the braces of the body instead. The plugin underlines the function's name.
+- **A failed `assert a == b` prints `1 != 2`** in `detail`, behind the line with the place, for numbers and strings. For lists, structs and `bool` it prints no
+  values. `std.test.expect(got, want)` has them for more types.
+- **An `impl` can't repeat `from { .. }` or the default values of its trait**, and has to repeat `needs` and `fails`. `Self` is fine in it. Blood has nothing
+  like `todo()`, so Implement Trait leaves the code empty, and the compiler says what is missing.
 - **Since 0.0.23, Blood keeps its data in `~/.cache/blood/v1/ws/<key>`**, and before in `.blood` in the project. The key depends on the folder, so
   the copy for checks while typing has the same path each time, and doesn't fill the disk with new ones.
 - **The path in an error of `blood check` is behind the last ` at `**, since messages have that word too, as in "provide it at the root".
@@ -90,6 +102,14 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
   `bool`, but for `simd` a vector of them. A number that nothing gives a type is a `u64`, or an `f64` if it has a `.` or an exponent.
 - **`try f()` is a `Result`** only if all errors in it are of one type. In `f()?`, the `?` takes the errors of `f` if it has any, and an `Option` stays one.
 - `html"<p>"` calls the `@interpolator` function `html.begin`, and then `finish` of what that returns.
+- **`blood lint --json` prints the errors of `blood check`** and no findings if there are errors, so the plugin runs it only after a check without
+  any. It ends with 1 if it found something. The place of an unused variable covers the rest of its block, and 0.0.23 gives none for a whole definition.
+- **`blood new` replaces no files** and refuses instead. A package's name has only ASCII letters, digits, `_` and `.`.
+- **A parameter without `move` or `mut` is only borrowed**, a `str` too: it can't be moved out, and no part of it returned that doesn't copy. One with
+  `mut` has to have a value at the end, needs `mut x` in the call, and works for numbers too. `move` in the call is optional.
+- **Only a closure or an `@caller` parameter may follow one with a default value.** Arguments have no names, and a closure can stand behind the
+  call: `f(a) { x => .. }`.
+- `@overflow(wrap)` decides what `+` does in a function, so code that moves to another one has to take it along.
 - `.clone()` and `.copy()` are built into the compiler and have no declaration, so nothing to go to.
 
 ## What the IDE does
@@ -111,6 +131,11 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | Completion | `CompletionTest` |
 | Rename and Safe Delete | `RefactoringTest` |
 | Introduce Variable | `IntroduceVariableTest` |
+| Implement Trait, and missing functions | `ImplementTraitTest` |
+| Extract Function and Change Signature | `ExtractFunctionTest`, `ChangeSignatureTest` |
+| Call Hierarchy | `CallHierarchyTest` |
+| The warnings of `blood lint`, and New Project, with a script in place of `blood` | `LintTest`, `NewProjectTest` |
+| The parameters shown in a call | `ParameterInfoTest`, `ClosureParameterTypesTest` |
 | The compiler's errors, with a script in place of `blood` | `CheckTest` |
 | Fixes for a missing `needs` or `fails`, with the messages of Blood 0.0.23 | `EffectFixesTest` |
 | Run icons, links, and reading what `blood` prints | `ToolTest` |
@@ -126,11 +151,13 @@ At Blood's commit `bcce56d`, all 5,931 files parse without problems. In every ei
 the labels and 97.6% of the members lead to a declaration. The test fails somewhat below that. Raise these limits when resolving gets better, and
 don't lower them to make a change pass.
 
-The same test passes with the 6,135 files of Blood 0.0.23.
+The same test passes with the 6,135 files of Blood 0.0.23 and the 6,553 of 0.0.26.
 
 No test runs the real `blood`: the screenshot tool does. After a change to resolving or to Rename, it is worth it to rename some hundred random
 declarations in packages of a copy of Blood, and to run `blood check` on each result. That found most of Rename's bugs, which no other test had.
 For Introduce Variable, one random expression in each function of a dozen packages was put into a `let`: the compiler refused 0.2% of 10,000.
+For Extract Function, 2,764 pieces of code in three packages were extracted one after the other: the compiler refused 2 of the results.
+Changed signatures were checked in the same way, and all compiled.
 For the fixes of signatures, `needs` and `fails` were cut from 91 functions in four packages. Three rounds of the compiler's errors and their
 fixes brought all packages back to no errors.
 Rename those with a warning too, to see whether it is right. Dialogs and freezes show only in a real IDE with a big project.
@@ -149,10 +176,15 @@ DEMO=<a project> python3 docs/screenshots/tool/make.py "/Applications/IntelliJ I
   tree) and `dialog`. The commands are in `Shot.java`.
 - **Look at the pictures too.** A run without errors in the log once had an empty tree.
 - **Start with `smart`**, which waits for the index, and `wait` some seconds. On a busy computer, the icons in the gutter come later.
+- **Try an action more than once** if it opens a file or a project. New Project once left the IDE locked with all processors busy, but not
+  each time: an editor opened inside the callback of a VFS refresh, which runs under the lock for writing. Open it with `invokeLater`.
 - **To use another Blood**, put its folder first in `PATH`. The plugin looks there before `~/.blood/bin`.
 - Each run leaves a folder `blood-shot-*` with the log in the temporary folder. Delete it afterwards.
 
 ## Pictures and video
+
+The IDE closes hints and lists when its window loses the focus, so a script with those takes it with `focus`, and `active` checks that. Record only while
+nobody uses the computer: what someone types goes into the recording.
 
 `docs/screenshots/tool/make.py` makes all of them in one go, in an installed IntelliJ IDEA on macOS with settings of its own, from what
 `docs/screenshots/tool/script.txt` says and with the code in `docs/screenshots/demo`:

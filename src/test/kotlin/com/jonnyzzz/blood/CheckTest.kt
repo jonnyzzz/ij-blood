@@ -25,12 +25,14 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         myFixture.addFileToProject("package.blood", "Package { name: \"p\" }")
         // The tests of saved files count the checks
         BloodSettings.instance.state.isCheckedWhileTyping = false
+        BloodSettings.instance.state.isLinted = false
     }
 
     override fun tearDown() {
         try {
             BloodSettings.instance.state.command = null
             BloodSettings.instance.state.isCheckedWhileTyping = true
+            BloodSettings.instance.state.isLinted = true
         } catch (e: Throwable) {
             addSuppressedException(e)
         } finally {
@@ -88,6 +90,15 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         shown()
         FileDocumentManager.getInstance().saveAllDocuments()
         waitFor(listOf(error))
+    }
+
+    /** For a function with a comment, the compiler tells where the comment starts. */
+    fun testErrorOfFunction() {
+        if (SystemInfo.isWindows) return
+        stub("""printf '%s' '{"diagnostics":["[check] rejected type_mismatch: no value (p.f) at expression 0 (in a.blood:2:1)","[check] rejected other: here (p.S) at a.blood:7:1"]}'; exit 1""")
+        val file = myFixture.addFileToProject("a.blood", "namespace p\n/// One,\n/// two.\n@inline\npub fn f() -> u8 {}\n\n/// Three.\nstruct S {}\n")
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        waitFor(listOf("f: type_mismatch: no value", "S: other: here"))
     }
 
     private fun replace(old: String, new: String) = WriteCommandAction.runWriteCommandAction(project) {

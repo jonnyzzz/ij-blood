@@ -6,6 +6,8 @@ import com.intellij.application.options.IndentOptionsEditor
 import com.intellij.codeInsight.editorActions.SimpleTokenSetQuoteHandler
 import com.intellij.codeInsight.editorActions.TypedHandlerDelegate
 import com.intellij.codeInsight.editorActions.enter.EnterBetweenBracesDelegate
+import com.intellij.codeInsight.editorActions.enter.EnterHandlerDelegate.Result
+import com.intellij.codeInsight.editorActions.enter.EnterHandlerDelegateAdapter
 import com.intellij.lang.ASTNode
 import com.intellij.lang.BracePair
 import com.intellij.lang.Commenter
@@ -13,11 +15,14 @@ import com.intellij.lang.Language
 import com.intellij.lang.PairedBraceMatcher
 import com.intellij.lang.folding.FoldingBuilderEx
 import com.intellij.lang.folding.FoldingDescriptor
+import com.intellij.openapi.actionSystem.DataContext
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.editor.actionSystem.EditorActionHandler
 import com.intellij.openapi.editor.highlighter.HighlighterIterator
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Ref
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiComment
 import com.intellij.psi.PsiElement
@@ -72,6 +77,24 @@ class BracketMatcher : PairedBraceMatcher {
 /** Enter between `[` and `]` gives a line of its own to what comes, as between the other brackets. */
 class EnterInBrackets : EnterBetweenBracesDelegate() {
     override fun isBracePair(left: Char, right: Char): Boolean = super.isBracePair(left, right) || left == '[' && right == ']'
+}
+
+/** Enter continues a `///` comment, and a `//` comment that it splits. */
+class EnterInComment : EnterHandlerDelegateAdapter() {
+    override fun preprocessEnter(file: PsiFile, editor: Editor, caretOffset: Ref<Int>, caretAdvance: Ref<Int>, dataContext: DataContext, originalHandler: EditorActionHandler?): Result {
+        val offset = caretOffset.get()
+        if (file !is BloodFile || offset == 0) return Result.Continue
+        val token = editor.highlighter.createIterator(offset - 1)
+        if (token.atEnd() || token.tokenType !in BloodTokens.COMMENTS) return Result.Continue
+        val text = editor.document.immutableCharSequence
+        val sign = text.subSequence(token.start, token.end).takeWhile { it == '/' }
+        val rest = text.subSequence(offset, maxOf(offset, token.end))
+        // More slashes are a line that divides code
+        if (offset < token.start + sign.length || sign.length > 3 || sign.length == 2 && rest.isBlank()) return Result.Continue
+        editor.document.replaceString(offset, offset + rest.takeWhile { it == ' ' || it == '\t' }.length, "$sign ")
+        caretAdvance.set(sign.length + 1)
+        return Result.Continue
+    }
 }
 
 /** Closes `"`, `b"`, `c"`, `r"` and `'`. A string with holes is several tokens, so its quotes say themselves which end they are. */

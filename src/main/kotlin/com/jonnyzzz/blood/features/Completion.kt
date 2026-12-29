@@ -1,5 +1,6 @@
 package com.jonnyzzz.blood.features
 
+import com.intellij.codeInsight.AutoPopupController
 import com.intellij.codeInsight.completion.CompletionContributor
 import com.intellij.codeInsight.completion.CompletionParameters
 import com.intellij.codeInsight.completion.CompletionResultSet
@@ -136,6 +137,7 @@ class SourceCompletion : CompletionContributor() {
             context.document.insertString(end, "()")
             val hasMore = place.element(PsiManager.getInstance(context.project))?.let { Members.parameters(it, isMethod) != "()" } ?: true
             context.editor.caretModel.moveToOffset(if (hasMore) end + 1 else end + 2)
+            if (hasMore) AutoPopupController.getInstance(context.project).autoPopupParameterInfo(context.editor, null)
         }
 
         private val SILENT = setOf(

@@ -36,16 +36,24 @@ It is a preview, not signed, and may come with an older version of the plugin.
 - The standard library of the Blood that you have installed, to navigate to, complete and read
 - The compiler's errors in the editor, while you type and each time a file is opened or saved
 - Icons in the gutter that run a `main` function, a test, or all tests of a file, and show which tests passed
-- The results of tests as a tree, which leads to the code and can rerun the failed ones
+- The results of tests as a tree, which leads to the code, compares the two sides of a failed `==`, and can rerun the failed ones
 - Links in the output that lead to the code
 - Usage counts next to functions and types, such as `3 usages`. A click lists them
+- Implement Trait, which writes the `impl` for a type in the same file or in a new one, and a fix that adds the functions an `impl` lacks
+- Go to Implementation, from a trait, a service or one of their functions
+- The parameters of a function while you type its arguments
+- Call Hierarchy: who calls a function, and what it calls
+- The warnings of `blood lint` in the editor, with fixes for the simple ones. They appear once the file has no errors
 - Fixes that add a missing service to `needs` and a missing error to `fails`, from what the compiler says
 - Introduce Variable, which puts an expression into a `let`, and says why if that would change what the code does
+- Extract Function, which turns selected code into a function with the parameters, results, `needs` and `fails` it takes, or says why it can't
+- Change Signature, which adds, removes, reorders and renames parameters, also in calls and implementations
 - Safe Delete, which shows a declaration's usages first if there are any
 - Quick documentation, with the signature, the contract and the `///` comments
 - Go to Class and Go to Symbol, the structure view and breadcrumbs
 - **New | Blood File**, which starts with the namespace
-- Indents for new lines, closing quotes, errors for unpaired brackets, bracket matching, folding and line comments
+- **New Project | Blood**, for a program, a library or a workspace, made by `blood new`
+- Indents for new lines, comments that go on after Enter, closing quotes, errors for unpaired brackets, bracket matching, folding and line comments
 
 ### Limits
 
@@ -56,6 +64,8 @@ It is a preview, not signed, and may come with an older version of the plugin.
 - To check a file, the plugin runs `blood check`. Before version 0.0.23, Blood keeps its data for that in a folder `.blood` in your project
   ([#5](https://github.com/jonnyzzz/ij-blood/issues/5)). Update Blood, or add the folder to your `.gitignore`. Checks run only in projects that
   you trust, and you can turn them off in the settings.
+- Extract Function refuses code whose types it doesn't know for sure, and code that leaves the function with `return`. Write the type
+  at the `let`, or select less.
 - Blood has no formatter yet, so there is no Reformat Code ([#1](https://github.com/jonnyzzz/ij-blood/issues/1)).
 - The results of tests appear when all of them have ended, since Blood reports none before that ([anomalyco/blood#5811](https://github.com/anomalyco/blood/issues/5811)).
 
@@ -74,6 +84,18 @@ The code is [a small example](docs/screenshots/demo).
 **The compiler's errors**, here for a string where a number belongs:
 
 ![A string underlined in red, with the message: type_mismatch: expected u64, found str](docs/screenshots/errors.png)
+
+**Implement Trait**, here in a new file, and Go to Implementation:
+
+![A trait gets an implementation for the struct Line in a new file, and Go to Implementation leads there](docs/screenshots/implement-trait.gif)
+
+**Extract Function**, and Call Hierarchy for the new one:
+
+![A loop becomes the function subtotal, and a tree shows who calls it](docs/screenshots/extract-function.gif)
+
+**Parameters** of a function while you type its arguments:
+
+![A comment goes on in the next line, completion puts in a call, and a popup shows which parameter comes next](docs/screenshots/parameter-info.gif)
 
 **Fixes for a signature** that lacks a service or an error:
 
@@ -100,7 +122,7 @@ are trademarks of [JetBrains s.r.o.](https://www.jetbrains.com)</sub>
 
 ## Compatibility
 
-The plugin depends only on the IntelliJ Platform, and needs version 2026.2 (build 262) or later. It was tested with Blood 0.0.20 and 0.0.23.
+The plugin depends only on the IntelliJ Platform, and needs version 2026.2 (build 262) or later. It was tested with Blood 0.0.20, 0.0.23 and 0.0.26.
 
 | IDE | Status |
 |---|---|

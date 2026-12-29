@@ -1,0 +1,40 @@
+# A trait, an implementation of it in a new file, and the way back: implement-trait.gif
+size 900 470 2
+open cart.blood
+smart
+wait 4000
+hide Project
+end
+focus
+active
+record
+wait 500
+type \n/// Something with a price.
+type \n
+action EditorDeleteToLineStart
+type trait Priced {\nfn cents(item: Self) -> u64
+wait 1500
+caret trait Pri|ced
+wait 600
+action ShowIntentionActions
+wait 1500
+choose
+wait 1500
+choose
+wait 1500
+choose In a new file
+wait 2000
+type item.to
+wait 900
+complete
+wait 1000
+action EditorChooseLookupItem
+wait 2500
+open cart.blood
+caret trait Pri|ced
+wait 1000
+action GotoImplementation
+wait 2500
+stop
+has priced_for_line.blood impl Priced for Line {
+has priced_for_line.blood         item.total()
