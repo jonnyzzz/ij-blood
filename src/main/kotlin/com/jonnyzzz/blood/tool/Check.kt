@@ -45,6 +45,7 @@ import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodFileType
 import com.jonnyzzz.blood.BloodLexer
 import com.jonnyzzz.blood.BloodTokens
+import com.jonnyzzz.blood.features.Spot
 import com.jonnyzzz.blood.psi.NamedElement
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -368,6 +369,7 @@ class CompilerErrors : Annotator {
         for (problem in element.project.service<Checks>().problems(file)) {
             val place = problem.place
             if (!place.isValid || place.startOffset == place.endOffset || place.endOffset > element.textLength) continue
+            if (problem.message.startsWith("syntax_error") && isTyped(element, place.startOffset)) continue
             val fix = AddEffect.of(problem.message, element) { place.takeIf { it.isValid }?.startOffset }
             for (other in fix?.let { AddEffect.others(it, element) }.orEmpty()) if (told.add(other.message)) holder.newAnnotation(HighlightSeverity.ERROR, other.message).range(other.range).withFix(other.fix).create()
             val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(fix?.range(element) ?: UnknownNames.range(problem.message, element, place.startOffset) ?: named(element, place) ?: place.textRange)
@@ -376,6 +378,13 @@ class CompilerErrors : Annotator {
             for (name in UnknownNames.suggested(problem.message)) shown.withFix(UseName(problem.message, name) { place.takeIf { it.isValid }?.startOffset })
             shown.create()
         }
+    }
+
+    /** Whether someone is right behind the first letters of a word there. That is no error yet, and red would only distract. */
+    private fun isTyped(file: BloodFile, offset: Int): Boolean {
+        val leaf = file.findElementAt(offset) ?: return false
+        val editor = FileEditorManager.getInstance(file.project).selectedTextEditor?.takeIf { it.document === file.viewProvider.document } ?: return false
+        return editor.caretModel.offset == leaf.textRange.endOffset && Spot.isUnfinished(leaf)
     }
 
     /** For an error of a whole function, the compiler tells the start of the comment above it. The name says more. */

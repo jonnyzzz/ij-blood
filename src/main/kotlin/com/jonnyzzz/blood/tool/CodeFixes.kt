@@ -14,6 +14,7 @@ import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodTokens
 import com.jonnyzzz.blood.features.Signatures
 import com.jonnyzzz.blood.psi.BloodScope
+import com.jonnyzzz.blood.psi.BloodType
 import com.jonnyzzz.blood.psi.DeclarationIndex
 import com.jonnyzzz.blood.psi.Expression
 import com.jonnyzzz.blood.psi.Expressions
@@ -25,6 +26,7 @@ import com.jonnyzzz.blood.psi.back
 import com.jonnyzzz.blood.psi.literalOwner
 import com.jonnyzzz.blood.psi.next
 import com.jonnyzzz.blood.psi.plainName
+import com.jonnyzzz.blood.psi.targets
 
 /** Adds text to the code. [plan] says what goes where for an error at an offset, in the order of the file, and is asked again before each use. */
 class CodeFix(private val title: String, private val offset: () -> Int?, private val plan: (PsiFile, Int) -> List<Piece>?) : IntentionAction {
@@ -55,7 +57,7 @@ internal object CodeFixes {
     private val READ = Regex("moved_read_param: .*?read parameter `(\\w+)`.*")
     private val CONVENTION = Regex("convention_mismatch: .* takes argument \\d+ by `move`.*")
     private val QUOTED = Regex("`([\\w.#]+)`")
-    private const val MAX_NAMES = 30
+    internal const val MAX_NAMES = 30
 
     fun of(message: String, offset: () -> Int?): List<IntentionAction> {
         NO_ARM.matchEntire(message)?.let { found ->
@@ -74,7 +76,7 @@ internal object CodeFixes {
     private fun quoted(text: String): List<String> = QUOTED.findAll(text).map { it.groupValues[1] }.toList()
 
     /** All of `a.b(c)?.d` from its `a` at [offset] on, without operators behind it. */
-    private fun operand(file: PsiFile, offset: Int): Expression? {
+    internal fun operand(file: PsiFile, offset: Int): Expression? {
         val leaf = file.findElementAt(offset)?.takeIf { it.elementType !== BloodTokens.KEYWORD || it.text == "self" } ?: return null
         return Expressions.around(file, leaf.textRange).firstOrNull { it.range.startOffset == offset && !goesOn(it.last) }
     }
@@ -106,14 +108,8 @@ internal object CodeFixes {
         val block = generateSequence(word) { it.nextSibling }.firstOrNull { it.elementType === BloodElements.BLOCK && it.children.firstOrNull().elementType === BloodElements.ARM } ?: return null
         val arms = block.children.filter { it.elementType === BloodElements.ARM }
         val pattern = arms[0].children.firstOrNull { it.elementType === BloodElements.PATTERN }
-        val variants = pattern?.let { Types.matched(it) }?.let(Types::declarations).orEmpty().flatMap { DeclarationIndex.members(it.path, file.project) }.filter { it.declaration.kind == Kind.VARIANT }.associateBy { it.declaration.name }
-        val added = names.map { name ->
-            if (name == "true" || name == "false") "$name => {}" else {
-                val variant = variants[name]?.element(file.manager)
-                val fields = variant?.let(BloodScope::fields).orEmpty().mapNotNull { it.name }
-                ".$name${if (variant == null) " { .. }" else if (fields.isEmpty()) "" else fields.joinToString(", ", " { ", " }")} => {}"
-            }
-        }
+        val variants = pattern?.let { Types.matched(it) }?.let { variants(it, file) }.orEmpty().associateBy { it.name }
+        val added = names.map { name -> if (name == "true" || name == "false") "$name => {}" else variants[name]?.let(::arm) ?: ".$name { .. } => {}" }
         val last = arms.last()
         val comma = next(last)?.takeIf { it.elementType === BloodTokens.COMMA }
         val space = file.viewProvider.contents.subSequence(back(last)!!.textRange.endOffset, last.textRange.startOffset).toString()
@@ -124,11 +120,17 @@ internal object CodeFixes {
         return listOf(CodeFix.Piece((comma ?: last).textRange.endOffset, text, start.length + added[0].length - 1))
     }
 
+    fun variants(type: BloodType, file: PsiFile): List<NamedElement> =
+        Types.declarations(type).flatMap { DeclarationIndex.members(it.path, file.project) }.filter { it.declaration.kind == Kind.VARIANT }.mapNotNull { it.element(file.manager) }
+
+    fun arm(variant: NamedElement): String =
+        ".${variant.name}${BloodScope.fields(variant).mapNotNull { it.name }.let { if (it.isEmpty()) "" else it.joinToString(", ", " { ", " }") }} => {}"
+
     private fun field(file: PsiFile, offset: Int, name: String): List<CodeFix.Piece>? {
         val leaf = file.findElementAt(offset) ?: return null
         val block = generateSequence(leaf.parent) { next(it) }.take(MAX_NAMES).firstOrNull { it.elementType === BloodElements.BLOCK && it.firstChild.elementType === BloodTokens.LBRACE } ?: return null
         val owner = literalOwner(block) ?: return null
-        val field = com.jonnyzzz.blood.psi.targets(owner).flatMap(BloodScope::fields).firstOrNull { plainName(it.name.orEmpty()) == name } ?: return null
+        val field = targets(owner).flatMap(BloodScope::fields).firstOrNull { plainName(it.name.orEmpty()) == name } ?: return null
         val value = value(Members.typeOf(field).orEmpty())
         val end = block.lastChild.takeIf { it.elementType === BloodTokens.RBRACE } ?: return null
         val last = back(end)!!

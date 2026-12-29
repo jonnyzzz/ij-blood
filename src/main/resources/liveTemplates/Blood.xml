@@ -1,0 +1,24 @@
+<templateSet group="Blood">
+  <template name="main" value="pub fn main() {&#10;    $END$&#10;}" description="The function that a program starts with" toReformat="false" toShortenFQNames="false">
+    <context><option name="BLOOD_DECLARATION" value="true"/></context>
+  </template>
+  <template name="pfn" value="pub fn $NAME$($PARAMETERS$) {&#10;    $END$&#10;}" description="A public function" toReformat="false" toShortenFQNames="false">
+    <variable name="NAME" expression="" defaultValue="&quot;name&quot;" alwaysStopAt="true"/>
+    <variable name="PARAMETERS" expression="" defaultValue="" alwaysStopAt="true"/>
+    <context><option name="BLOOD_DECLARATION" value="true"/></context>
+  </template>
+  <template name="tst" value="test &quot;$NAME$&quot; {&#10;    $END$&#10;}" description="A test" toReformat="false" toShortenFQNames="false">
+    <variable name="NAME" expression="" defaultValue="" alwaysStopAt="true"/>
+    <context><option name="BLOOD_DECLARATION" value="true"/></context>
+  </template>
+  <template name="iter" value="for $ITEM$ in $LIST$ {&#10;    $END$&#10;}" description="A loop over a list" toReformat="false" toShortenFQNames="false">
+    <variable name="LIST" expression="" defaultValue="&quot;list&quot;" alwaysStopAt="true"/>
+    <variable name="ITEM" expression="" defaultValue="&quot;item&quot;" alwaysStopAt="true"/>
+    <context><option name="BLOOD_CODE" value="true"/></context>
+  </template>
+  <template name="fori" value="for $INDEX$ in 0..$END_INDEX$ {&#10;    $END$&#10;}" description="A loop over numbers" toReformat="false" toShortenFQNames="false">
+    <variable name="END_INDEX" expression="" defaultValue="&quot;n&quot;" alwaysStopAt="true"/>
+    <variable name="INDEX" expression="" defaultValue="&quot;i&quot;" alwaysStopAt="true"/>
+    <context><option name="BLOOD_CODE" value="true"/></context>
+  </template>
+</templateSet>

@@ -287,7 +287,7 @@ class SourceCompletion : CompletionContributor() {
         private val SILENT = setOf(
             BloodTokens.LINE_COMMENT, BloodTokens.DOC_COMMENT, BloodTokens.STRING, BloodTokens.CHAR, BloodTokens.ESCAPE, BloodTokens.NUMBER, BloodTokens.STRING_START, BloodTokens.STRING_END,
         )
-        private val DECLARING = listOf("pub", "priv", "fn", "struct", "enum", "trait", "impl", "service", "layer", "const", "type", "test", "namespace", "linear", "extern")
+        internal val DECLARING = listOf("pub", "priv", "fn", "struct", "enum", "trait", "impl", "service", "layer", "const", "type", "test", "namespace", "linear", "extern")
         internal val CODE_WORDS = listOf(
             "assert", "break", "catch", "continue", "defer", "else", "fail", "false", "for", "fork", "if", "in", "is", "let", "loop", "match", "move", "mut",
             "provide", "race", "return", "scope", "self", "Self", "true", "try", "view", "while",

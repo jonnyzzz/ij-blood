@@ -71,6 +71,12 @@
             <category>Blood</category>
         </intentionAction>
 
+        <codeInsight.declarativeInlayProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.TypeHints" isEnabledByDefault="true" group="TYPES_GROUP"
+                                              providerId="blood.types" bundle="messages.BloodBundle" nameKey="types" descriptionKey="types.description"/>
+        <codeInsight.template.postfixTemplateProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.PostfixTemplates"/>
+        <liveTemplateContext contextId="BLOOD_CODE" implementation="com.jonnyzzz.blood.features.TemplateContext$Code"/>
+        <liveTemplateContext contextId="BLOOD_DECLARATION" implementation="com.jonnyzzz.blood.features.TemplateContext$Declaration"/>
+        <defaultLiveTemplates file="/liveTemplates/Blood.xml"/>
         <callHierarchyProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.CallHierarchyProvider"/>
         <newProjectWizard.languageGenerator implementation="com.jonnyzzz.blood.features.BloodProjectWizard"/>
         <directoryProjectGenerator implementation="com.jonnyzzz.blood.features.BloodProjectGenerator"/>
