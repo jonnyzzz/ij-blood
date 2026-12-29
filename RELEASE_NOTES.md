@@ -12,6 +12,7 @@ Safer refactorings, and checks that stay out of each other's way.
 - **Implement Trait** for a type such as `Box<T: Bound<u8>>` wrote a part of the type into the `impl`.
 - The fix of `blood lint` for `fails { a.E, b.E }` could remove the wrong one, and renamed a variable that is used by now.
 - A check of an old text stops when you type on, and the line that says why Blood can't check a package shows only for that package.
+- For an error that nobody handles, passing it on with `?` is the first fix again, above `try` and `catch`.
 - The tree of tests shows tests that weren't there when the run began, and stops a run that prints too much for the memory of the IDE.
 - Two type aliases that stand for each other, and calls with thousands of arguments, no longer keep the IDE busy.
 

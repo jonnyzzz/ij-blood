@@ -6,7 +6,6 @@ wait 9000
 hide Project
 end
 top 17
-focus
 record
 wait 800
 type \nfn notes(path: str) -> str {\nstd.sys.Fs.read_text(path)
