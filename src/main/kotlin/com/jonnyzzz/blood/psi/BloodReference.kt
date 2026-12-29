@@ -250,13 +250,15 @@ object BloodScope {
     private fun isVariable(name: PsiElement): Boolean = variable(name, plainName(name.text))?.kind == Kind.BINDING
 
     /** What a value of [type] has as [name]. Aliases may stand for each other, so it follows only so many: [depth] counts them. */
-    internal fun member(type: BloodType, name: String, from: PsiElement, depth: Int = 0): List<NamedElement> {
+    internal fun member(type: BloodType, name: String, from: PsiElement, depth: Int = 0, seen: MutableSet<NamedElement> = HashSet()): List<NamedElement> {
         if (depth > MAX_ALIASES) return emptyList()
         for (declaration in Types.declarations(type)) {
+            // Two aliases of the same name that stand for each other would double the work with each step
+            if (!seen.add(declaration)) continue
             val found = when (declaration.kind) {
-                Kind.TYPE_PARAMETER -> bounds(declaration).flatMap { member(BloodType(it.name.orEmpty(), it), name, from, depth + 1) }
+                Kind.TYPE_PARAMETER -> bounds(declaration).flatMap { member(BloodType(it.name.orEmpty(), it), name, from, depth + 1, seen) }
                 Kind.TYPE_ALIAS -> elements(DeclarationIndex.at(Paths.join(declaration.path, name), from.project), from)
-                    .ifEmpty { Types.aliased(declaration)?.takeIf { it.mention !== declaration }?.let { member(it, name, from, depth + 1) }.orEmpty() }
+                    .ifEmpty { Types.aliased(declaration)?.let { member(it, name, from, depth + 1, seen) }.orEmpty() }
                 else -> {
                     val own = declaration.path
                     elements(DeclarationIndex.at(Paths.join(own, name), from.project), from)
@@ -404,14 +406,34 @@ object BloodScope {
         }
     }
 
-    /** The `x` of `let x = a` and of `for x in a` isn't in scope in `a`. */
+    /** The `x` of `let x = a` and of `for x in a` isn't in scope in `a`, and that of `|x| a` only there. */
     private fun isDeclaredFor(pattern: PsiElement, code: PsiElement): Boolean {
         val owner = pattern.parent
         // First, as a function may have thousands of parameters
+        if (owner.elementType === BloodElements.BLOCK) return isBehindPipeClosure(pattern, code)
         if (owner.elementType !== BloodElements.LET && owner.elementType !== BloodElements.COMPREHENSION) return false
         if (firstPattern(owner) !== pattern) return false
         if (owner.elementType === BloodElements.LET) return true
         return generateSequence(next(pattern)) { next(it) }.takeWhile { it.textRange.startOffset < code.textRange.startOffset }.none { it.elementType === BloodTokens.KEYWORD && it.text == "if" }
+    }
+
+    /** The next argument in `f(|x| x, y)`. */
+    private fun isBehindPipeClosure(pattern: PsiElement, code: PsiElement): Boolean {
+        var isInBody = false
+        var part = next(pattern)
+        while (part != null && part.textRange.startOffset < code.textRange.startOffset) {
+            when (part.elementType) {
+                // An arm of a `match`, or `{ a, b => .. }`
+                BloodTokens.FAT_ARROW, BloodTokens.SEMICOLON -> return false
+                // `|f: |A, B| -> C|`
+                BloodTokens.COLON -> if (!isInBody && next(part).elementType === BloodTokens.PIPE) part = generateSequence(next(next(part))) { next(it) }.firstOrNull { it.elementType === BloodTokens.PIPE } ?: return false
+                BloodTokens.PIPE -> isInBody = true
+                BloodTokens.LT -> part = Expressions.typesEnd(part) ?: part
+                BloodTokens.COMMA -> if (isInBody) return true
+            }
+            part = next(part)
+        }
+        return false
     }
 
     internal fun firstPattern(owner: PsiElement): PsiElement? = owner.children.firstOrNull { it.elementType === BloodElements.PATTERN }

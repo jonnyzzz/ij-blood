@@ -3,6 +3,7 @@ package com.jonnyzzz.blood.tool
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.CapturingProcessHandler
 import com.intellij.execution.process.ProcessOutput
+import com.intellij.openapi.progress.EmptyProgressIndicator
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.openapi.vfs.VfsUtilCore
@@ -12,6 +13,11 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 
 /** The `blood` command of the user. The plugin downloads none. */
 object Toolchain {
@@ -47,6 +53,22 @@ object Toolchain {
 
     /** The path of [file] from [root], which can't be taken for an option. */
     fun argument(file: VirtualFile, root: VirtualFile): String? = VfsUtilCore.getRelativePath(file, root)?.let { if (it.startsWith("-")) "./$it" else it }
+
+    /** Like [run], and stops `blood` if the coroutine is canceled. */
+    suspend fun runCancellable(command: Path, folder: Path, arguments: List<String>, timeout: Int): ProcessOutput = coroutineScope {
+        val indicator = EmptyProgressIndicator()
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                indicator.cancel()
+            }
+        }
+        val output = run(command, folder, arguments, timeout, indicator)
+        ensureActive()
+        watcher.cancel()
+        output
+    }
 
     /** Runs it without the download of another version, which a package may ask for: only a command of the user may do that. */
     fun run(command: Path, folder: Path, arguments: List<String>, timeout: Int, indicator: ProgressIndicator? = null): ProcessOutput {

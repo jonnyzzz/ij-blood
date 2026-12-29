@@ -26,9 +26,11 @@ import com.jonnyzzz.blood.BloodTokens
 import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
 import com.jonnyzzz.blood.psi.ReferenceElement
+import com.jonnyzzz.blood.psi.BloodScope
 import com.jonnyzzz.blood.psi.back
 import com.jonnyzzz.blood.psi.next
 import com.jonnyzzz.blood.psi.plainName
+import com.jonnyzzz.blood.psi.targets
 
 /**
  * What `blood lint` says about working code. [line] and [column] are as in a [Diagnostic], and 0 for a whole [definition] before Blood 0.0.26.
@@ -96,8 +98,12 @@ data class Finding(val rule: String, val isAdvice: Boolean, val message: String,
         /** The mention of [name] in the [clause] of [function], which may be a shorter path. */
         fun type(function: NamedElement, clause: String, name: String): ReferenceElement? {
             val word = generateSequence(function.firstChild) { it.nextSibling }.firstOrNull { it.text == clause && next(it).elementType === BloodElements.BLOCK } ?: return null
-            val last = plainName(name.substringAfterLast('.'))
-            return next(word)!!.children.filterIsInstance<ReferenceElement>().firstOrNull { plainName(it.text) == last && next(it).elementType !== BloodTokens.DOT }
+            val whole = name.split('.').joinToString(".", transform = ::plainName)
+            val last = whole.substringAfterLast('.')
+            val all = next(word)!!.children.filterIsInstance<ReferenceElement>().filter { plainName(it.text) == last && next(it).elementType !== BloodTokens.DOT }
+            // Of `a.E` and `b.E`, only one is meant
+            val byPath = all.associateWith { BloodScope.pathTo(it).orEmpty().joinToString(".") { part -> plainName(part.text) } }
+            return byPath.filterValues { it.isNotEmpty() && (whole == it || whole.endsWith(".$it")) }.maxByOrNull { it.value.length }?.key ?: all.singleOrNull()
         }
     }
 }
@@ -158,6 +164,9 @@ class LintFix private constructor(private val title: String, private val edits: 
         private fun variable(file: PsiFile, place: TextRange?): PsiElement? {
             val variable = generateSequence(file.findElementAt(place?.startOffset ?: return null)) { it.parent }.firstOrNull { it is NamedElement } as? NamedElement ?: return null
             val owner = generateSequence(variable.parent) { it.parent }.firstOrNull { it.elementType !== BloodElements.PATTERN }
+            // It may be used by now, and `blood lint` says nothing new while there are errors
+            val around = generateSequence(variable.parent) { it.parent }.firstOrNull { it is NamedElement && it.kind == Kind.FUNCTION || it.parent is BloodFile } ?: return null
+            if (PsiTreeUtil.findChildrenOfType(around, ReferenceElement::class.java).any { plainName(it.text) == variable.name && variable in targets(it) }) return null
             return variable.nameIdentifier?.takeIf { variable.kind == Kind.BINDING && owner.elementType === BloodElements.LET && !it.text.startsWith("_") && !it.text.startsWith("`") }
         }
 

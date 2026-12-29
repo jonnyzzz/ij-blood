@@ -1,3 +1,20 @@
+# 1.152
+
+Safer refactorings, and checks that stay out of each other's way.
+
+## Fixed
+- **Introduce Variable** and **Extract Function** saw no change in a call with type arguments, such as `p.next<u8>(0)`, and Introduce Variable could
+  swap two calls of a service. They now say why they can't.
+- **Change Signature** warns before it removes a text with a call in it, such as `"${next()}"`. It gives calls the default value that a parameter loses,
+  keeps the spaces in a default text, and writes names such as `r#if` in full.
+- **Rename** and Go to Declaration mixed up the `x` of `f(|x| x, x)`, and the variants of two enums behind a comparison in the same call.
+- **Extract Function** refuses a parameter of the type `Self`, which has no meaning outside.
+- **Implement Trait** for a type such as `Box<T: Bound<u8>>` wrote a part of the type into the `impl`.
+- The fix of `blood lint` for `fails { a.E, b.E }` could remove the wrong one, and renamed a variable that is used by now.
+- A check of an old text stops when you type on, and the line that says why Blood can't check a package shows only for that package.
+- The tree of tests shows tests that weren't there when the run began, and stops a run that prints too much for the memory of the IDE.
+- Two type aliases that stand for each other, and calls with thousands of arguments, no longer keep the IDE busy.
+
 # 1.151
 
 Typing Blood: completion that fits the place, fixes for common errors, types in gray, templates, and help with `package.blood`.

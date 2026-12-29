@@ -77,6 +77,16 @@ class LintTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         assertEmpty(myFixture.filterAvailableIntentions("Rename to '_"))
     }
 
+    /** There is nothing new from `blood lint` while the code has errors. */
+    fun testUsedByNow() {
+        if (SystemInfo.isWindows) return
+        open("namespace p\nfn f() { let q = 1u8\n }\n", finding("unused_local", "local binding `q` is never read", "p.f", span(2, 10, "let q = 1u8\\n ")))
+        assertSize(1, shown())
+        WriteCommandAction.runWriteCommandAction(project) { myFixture.editor.document.run { insertString(text.indexOf("\n }"), "\n g(q)") } }
+        shown()
+        assertEmpty(myFixture.filterAvailableIntentions("Rename to '_"))
+    }
+
     /** Another name for a field needs `x: _x`. */
     fun testUnusedField() {
         if (SystemInfo.isWindows) return

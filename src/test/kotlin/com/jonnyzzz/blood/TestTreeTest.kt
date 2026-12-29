@@ -93,6 +93,29 @@ class TestTreeTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() 
         }
     }
 
+    /** The code may change after the list. */
+    fun testNotListed() {
+        if (SystemInfo.isWindows) return
+        run(stub(report(choice("p.a", null)), report(choice("p.a", "Complete"), choice("p.b", "Failed"), code = 1), code = 1)) { console ->
+            assertEquals("p(a passed), p(b failed)", tree(root(console)))
+        }
+    }
+
+    /** The IDE would run out of memory. */
+    fun testEndlessOutput() {
+        if (SystemInfo.isWindows) return
+        val configuration = stub(report(choice("p.a", null)), "", "exec yes 0123456789012345678901234567890123456789012345678901234567890123456789;")
+        val text = StringBuffer()
+        val process = TestProcess(configuration, configuration.words())
+        process.addProcessListener(object : ProcessListener {
+            override fun onTextAvailable(event: ProcessEvent, type: Key<*>) { text.append(event.text) }
+        })
+        process.startNotify()
+        PlatformTestUtil.waitWithEventsDispatching("It didn't end", { process.isProcessTerminated }, 60)
+        assertTrue(text.toString(), "Blood was stopped" in text)
+        assertTrue(text.length < 10_000)
+    }
+
     /** While Blood runs, the names are there already, and why there is nothing else. */
     fun testWhileRunning() {
         if (SystemInfo.isWindows) return

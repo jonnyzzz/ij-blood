@@ -108,6 +108,7 @@ class TestProcess(private val configuration: SourceRunConfiguration, private val
 
     @Volatile
     private var isStopped = false
+    private var lastId = 0
 
     private fun line(vararg more: String): GeneralCommandLine = configuration.line(words + more).withCharset(Charsets.UTF_8)
 
@@ -156,7 +157,11 @@ class TestProcess(private val configuration: SourceRunConfiguration, private val
         }
         report.refusals.forEach { say(it + "\n", ProcessOutputTypes.STDERR) }
         val results = report.tests.associate { it.name to it.result }
-        for ((suite, tests) in nodes) {
+        // The code may have changed since the list
+        val listedNames = listed.tests.mapTo(HashSet()) { it.name }
+        val late = nodes(report.tests.map { it.name }.filter { it !in listedNames })
+        for (suite in late.keys) say(node("testSuiteStarted", suite))
+        for ((suite, tests) in nodes.entries + late.entries) {
             for ((name, test) in tests) tell(test, results[name])
             say(ServiceMessageBuilder.testSuiteFinished(suite.name).addAttribute("nodeId", suite.id.toString()))
         }
@@ -189,10 +194,9 @@ class TestProcess(private val configuration: SourceRunConfiguration, private val
             if (project.isDisposed || DumbService.isDumb(project)) return@nonBlocking emptyMap()
             some.mapNotNull { name -> TestLocator.inFolder(DeclarationIndex.tests(name, project), folder).firstOrNull()?.let { name to it.declaration.container } }.toMap()
         }.executeSynchronously()
-        var id = 0
         return names.groupBy { spaces[it] ?: SPACE.find(it)?.groupValues?.get(1).orEmpty() }.entries.associate { (space, tests) ->
-            val suite = Node(space.ifEmpty { "tests" }, ++id, 0, TestUrls.namespace(folder, space))
-            suite to tests.associateWith { Node(if (space.isEmpty()) it else it.removePrefix("$space."), ++id, suite.id, TestUrls.test(folder, it)) }
+            val suite = Node(space.ifEmpty { "tests" }, ++lastId, 0, TestUrls.namespace(folder, space))
+            suite to tests.associateWith { Node(if (space.isEmpty()) it else it.removePrefix("$space."), ++lastId, suite.id, TestUrls.test(folder, it)) }
         }
     }
 
@@ -206,9 +210,18 @@ class TestProcess(private val configuration: SourceRunConfiguration, private val
     private fun ask(line: GeneralCommandLine): Pair<Int, String> {
         val process = KillableProcessHandler(line)
         val text = StringBuilder()
+        var isTooLong = false
         process.addProcessListener(object : ProcessListener {
             override fun onTextAvailable(event: ProcessEvent, type: Key<*>) {
-                if (ProcessOutputType.isStdout(type)) text.append(event.text) else if (ProcessOutputType.isStderr(type)) say(event.text, type)
+                if (ProcessOutputType.isStdout(type)) {
+                    if (isTooLong) return
+                    text.append(event.text)
+                    if (text.length <= MAX_OUTPUT) return
+                    isTooLong = true
+                    text.setLength(0)
+                    say("Blood was stopped, since the tests print more than ${MAX_OUTPUT / 1_000_000} million characters. Run fewer of them at once, or run them in a terminal\n", ProcessOutputTypes.STDERR)
+                    process.destroyProcess()
+                } else if (ProcessOutputType.isStderr(type)) say(event.text, type)
             }
         })
         current = process
@@ -234,6 +247,8 @@ class TestProcess(private val configuration: SourceRunConfiguration, private val
     override fun getProcessInput(): OutputStream? = null
 
     companion object {
+        /** All of it has to be in memory, and takes some times as much there. */
+        private const val MAX_OUTPUT = 50_000_000
         const val ISSUE = "https://github.com/anomalyco/blood/issues/5811"
 
         /** All that may be a namespace. */

@@ -118,7 +118,7 @@ object Expressions {
         generateSequence(file.findElementAt(range.startOffset)) { PsiTreeUtil.nextLeaf(it) }.takeWhile { it.textRange.startOffset < range.endOffset }.filter { it !is PsiWhiteSpace && it !is PsiComment }
 
     private fun usesService(file: PsiElement, range: TextRange) = leaves(file, range).map { it.parent }.any { callee ->
-        callee is ReferenceElement && next(callee).elementType === BloodElements.BLOCK && targets(callee).any { function -> generateSequence(function.firstChild) { it.nextSibling }.any { it.isWord("needs") } || function.parent.let { it is NamedElement && it.kind == Kind.SERVICE } }
+        callee is ReferenceElement && (next(callee).elementType === BloodElements.BLOCK || Types.brackets(callee) != null) && targets(callee).any { function -> generateSequence(function.firstChild) { it.nextSibling }.any { it.isWord("needs") } || Implementations.holder(function).elementType === BloodElements.SERVICE }
     }
 
     /** The variables in [range]. */
@@ -134,8 +134,10 @@ object Expressions {
                 val name = next(sign)
                 if (sign.elementType === BloodElements.BLOCK && sign!!.firstChild.elementType !== BloodTokens.LBRACE) last = sign
                 else if (sign.elementType === BloodTokens.DOT && name is ReferenceElement) {
-                    last = name
-                    if (next(name).elementType === BloodElements.BLOCK) return@generateSequence name to next(name)!!
+                    // Maybe with type arguments, as in `a.f<u8>(..)`
+                    val given = next(name)?.takeIf { it.elementType === BloodElements.BLOCK } ?: Types.brackets(name)
+                    last = given ?: name
+                    if (given != null) return@generateSequence name to given
                 } else break
             }
             null
