@@ -18,6 +18,8 @@ Implement Trait, Extract Function, Change Signature, Call Hierarchy, the warning
 
 ![Implement Trait writes an implementation in a new file](https://raw.githubusercontent.com/jonnyzzz/ij-blood/main/docs/screenshots/implement-trait.gif)
 
+![A loop becomes a function, and Call Hierarchy shows who calls it](https://raw.githubusercontent.com/jonnyzzz/ij-blood/main/docs/screenshots/extract-function.gif)
+
 ![Parameters shown while one types the arguments](https://raw.githubusercontent.com/jonnyzzz/ij-blood/main/docs/screenshots/parameter-info.gif)
 
 ## Fixed

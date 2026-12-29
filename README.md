@@ -89,6 +89,10 @@ The code is [a small example](docs/screenshots/demo).
 
 ![A trait gets an implementation for the struct Line in a new file, and Go to Implementation leads there](docs/screenshots/implement-trait.gif)
 
+**Extract Function**, and Call Hierarchy for the new one:
+
+![A loop becomes the function subtotal, and a tree shows who calls it](docs/screenshots/extract-function.gif)
+
 **Parameters** of a function while you type its arguments:
 
 ![A comment goes on in the next line, completion puts in a call, and a popup shows which parameter comes next](docs/screenshots/parameter-info.gif)
