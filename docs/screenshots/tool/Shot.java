@@ -216,6 +216,29 @@ public class Shot implements StartupActivity.DumbAware {
             case "listed" -> onScreen(() -> {
                 if (LookupManager.getActiveLookup(editor()) == null) throw new IllegalStateException("No completion is shown. Has the editor the focus? " + editor().getContentComponent().hasFocus() + ", " + frame.isActive());
             });
+            // How long it takes until an error or a warning with this text shows, or with `gone ` before it, until it's gone
+            case "until" -> {
+                boolean isGone = text.startsWith("gone ");
+                String wanted = isGone ? text.substring(5) : text;
+                began = System.nanoTime();
+                for (boolean[] has = {isGone}; has[0] == isGone; ) {
+                    if (System.nanoTime() - began > 20_000_000_000L) { say("NOT after 20 s: " + text); break; }
+                    onScreen(() -> { has[0] = false; for (var shown : DocumentMarkupModel.forDocument(editor().getDocument(), project, true).getAllHighlighters()) if (HighlightInfo.fromRangeHighlighter(shown) instanceof HighlightInfo info && info.getDescription() != null && info.getDescription().contains(wanted)) has[0] = true; });
+                    if (has[0] != isGone) say(text + " after " + (System.nanoTime() - began) / 1_000_000 + " ms");
+                    Thread.sleep(20);
+                }
+            }
+            // All errors and warnings with their text in the code
+            case "problems" -> onScreen(() -> { for (var shown : DocumentMarkupModel.forDocument(editor().getDocument(), project, true).getAllHighlighters()) if (HighlightInfo.fromRangeHighlighter(shown) instanceof HighlightInfo info && info.getDescription() != null) say("  " + info.getSeverity() + " `" + info.getText() + "`: " + info.getDescription()); });
+            // `Light` or `Dark`, for the editor only
+            case "scheme" -> onScreen(() -> {
+                var manager = com.intellij.openapi.editor.colors.EditorColorsManager.getInstance();
+                String all = "";
+                for (var scheme : manager.getAllSchemes()) { all += scheme.getName() + ", "; if (scheme.getName().replace("_@user_", "").equals(text)) { manager.setGlobalScheme(scheme); return; } }
+                throw new IllegalStateException("No scheme " + text + " but " + all);
+            });
+            // What completion offers here, without a popup that needs the focus
+            case "offers" -> { began = System.nanoTime(); onScreen(() -> new CodeCompletionHandlerBase(CompletionType.BASIC, false, false, true).invokeCompletion(project, editor())); Thread.sleep(1500); onScreen(() -> { var list = LookupManager.getActiveLookup(editor()); say(text + ": " + (list == null ? "no list" + (frame.isActive() ? "" : ", but the window has no focus") : list.getItems().size() + " " + list.getItems().stream().limit(12).map(x -> { var shown = new com.intellij.codeInsight.lookup.LookupElementPresentation(); x.renderElement(shown); return shown.getItemText(); }).toList())); }); }
             case "error" -> onScreen(() -> {
                 for (var shown : DocumentMarkupModel.forDocument(editor().getDocument(), project, true).getAllHighlighters()) {
                     if (HighlightInfo.fromRangeHighlighter(shown) instanceof HighlightInfo info && info.getSeverity() == HighlightSeverity.ERROR && info.getDescription().contains(text)) return;
@@ -318,7 +341,16 @@ public class Shot implements StartupActivity.DumbAware {
             case "choose" -> onScreen(() -> { // The selected line of the list that is open, as Enter does
                 // A hint of the editor may be open too
                 for (var popup : com.intellij.openapi.ui.popup.StackingPopupDispatcher.getInstance().getPopupStream().toList()) {
-                    if (popup instanceof com.intellij.ui.popup.list.ListPopupImpl list) { list.handleSelect(true); return; }
+                    if (popup instanceof com.intellij.ui.popup.list.ListPopupImpl list) {
+                        if (!text.isEmpty()) {
+                            var lines = list.getListStep().getValues().stream().map(value -> ((com.intellij.openapi.ui.popup.ListPopupStep<Object>) list.getListStep()).getTextFor(value)).toList();
+                            int found = java.util.stream.IntStream.range(0, lines.size()).filter(i -> lines.get(i).contains(text)).findFirst().orElseThrow(() -> new IllegalStateException("The list has only " + lines));
+                            System.out.println("Chosen from " + lines);
+                            list.getList().setSelectedIndex(found);
+                        }
+                        list.handleSelect(true);
+                        return;
+                    }
                     var list = popup instanceof com.intellij.ui.popup.AbstractPopup p ? com.intellij.util.ui.UIUtil.findComponentOfType(p.getComponent(), javax.swing.JList.class) : null;
                     // The line with this text, or the selected one
                     if (list != null && !text.isEmpty()) select(list, text);

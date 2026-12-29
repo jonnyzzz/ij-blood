@@ -39,6 +39,7 @@
         <enterHandlerDelegate implementation="com.jonnyzzz.blood.EnterInComment"/>
         <lineIndentProvider implementation="com.jonnyzzz.blood.SourceIndents"/>
         <fileBasedIndex implementation="com.jonnyzzz.blood.psi.DeclarationIndex"/>
+        <fileBasedIndex implementation="com.jonnyzzz.blood.psi.EffectIndex"/>
 
         <lang.psiStructureViewFactory language="Blood" implementationClass="com.jonnyzzz.blood.features.StructureViewFactory"/>
         <breadcrumbsInfoProvider implementation="com.jonnyzzz.blood.features.SourceBreadcrumbs"/>

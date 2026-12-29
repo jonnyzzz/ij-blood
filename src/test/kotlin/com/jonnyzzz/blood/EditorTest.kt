@@ -154,7 +154,7 @@ class EditorTest : BasePlatformTestCase() {
     fun testColors() {
         val colors = colors("@derive(Copy)\nstruct Point<T> { left: u8 }\nshareable service S { }\nconst MAX: u8 = 1\nfn go(by: Point) needs { S } {\n    let x = by.left\n    assert x is .Some(_)\n    call(x)\n}\n")
         val expected = mapOf(
-            "derive" to "ATTRIBUTE", "Point" to "TYPE", "T" to "TYPE_PARAMETER", "left" to "FIELD", "u8" to "PRIMITIVE_TYPE", "shareable" to "KEYWORD", "service" to "KEYWORD", "needs" to "KEYWORD",
+            "derive" to "ATTRIBUTE", "Point" to "TYPE", "T" to "TYPE_PARAMETER", "left" to "FIELD", "u8" to "PRIMITIVE_TYPE", "shareable" to "KEYWORD", "service" to "KEYWORD", "needs" to "EFFECT",
             "MAX" to "CONSTANT", "go" to "FUNCTION", "by" to "PARAMETER", "x" to "VARIABLE", "is" to "KEYWORD", "assert" to "KEYWORD", "Some" to "VARIANT", "call" to "FUNCTION_CALL",
         )
         assertEquals(expected, colors.filterKeys { it in expected })

@@ -68,6 +68,103 @@ class CompletionTest : BasePlatformTestCase() {
         assertTrue("height: " in left && "width: " !in left)
     }
 
+    private fun addEffects() = myFixture.addFileToProject("sys.blood", "namespace std.sys\npub service Fs { fn read(p: str) -> str fails { IoError } }\npub service Net { fn get() -> str }\npub struct IoError {}\npub fn load(p: str) -> str needs { Fs } fails { IoError } {}\n")
+
+    fun testClauses() {
+        assertEquals(listOf("from", "needs", "fails", "requires", "ensures"), offered("pub fn f() -> u8 |"))
+        check("fn f() -> u8 needs { X } |", "fails", "requires", "ensures")
+        check("fn f() |{}", "from", "needs", "fails", "requires", "ensures")
+        assertEquals(listOf("inserted: fn f() -> u8 needs {  } {}"), offered("fn f() -> u8 nee| {}"))
+        assertEquals("needs { ", myFixture.editor.document.text.substring(0, myFixture.caretOffset).takeLast(8))
+        // The next line may also start another function
+        assertContainsElements(offered("fn f() -> u8\n|"), "needs", "fn", "pub")
+    }
+
+    fun testServices() {
+        addEffects()
+        assertEquals(listOf("Fs", "Net"), offered("fn f() needs { | } { std.sys.load(\"\") }").take(2))
+        check("fn f() needs { std.sys.| }", "Fs", "Net")
+        check("fn f() needs { std.sys.Fs, N| }", "inserted: fn f() needs { std.sys.Fs, std.sys.Net }")
+        assertDoesntContain(offered("fn f() needs { std.sys.Fs, | }"), "Fs", "match", "u8")
+    }
+
+    /** Each place only gets what Blood takes there. */
+    fun testPlaces() {
+        val types = "struct Item { price: u64 }\ntrait Show {}\nservice Store {}\nfn helper() {}\n"
+        val words = listOf("assert", "let", "defer", "break", "in", "is", "catch", "needs", "struct")
+        for (code in listOf("fn f() { let a = | }", "fn f() { helper(|) }", "const A: u64 = |")) {
+            val found = offered(types + code)
+            assertContainsElements(found, "helper", "true", "if")
+            assertDoesntContain(found, words)
+        }
+        assertContainsElements(offered("fn f() {\n    |\n}"), "let", "assert", "return")
+        assertDoesntContain(offered("fn f() {\n    |\n}"), "in", "is", "catch", "else")
+        assertContainsElements(offered("fn f() {\n    if true {}\n    |\n}"), "else", "let")
+        check("fn f(a: u64) { a | }", "else", "catch", "is", "in", "if", "for")
+        assertContainsElements(offered("fn f(a: Option<u64>) { let b = a ?? | }"), "return", "fail", "a")
+        check(types + "fn f() { Item { | } }", "price: ")
+        assertContainsElements(offered(types + "impl | for Item {}"), "Show")
+        assertDoesntContain(offered(types + "impl | for Item {}"), "Item", "Store", "helper", "u64", "let")
+        assertEquals(listOf("inserted: impl Show for {}"), offered("impl Show f|{}").map { it.replace("for{", "for {") })
+        for (code in listOf("impl Show for | {}", "fn f(a: |) {}", "type A = |")) {
+            assertContainsElements(offered(types + code), "Item", "u64")
+            assertDoesntContain(offered(types + code), "Show", "Store", "helper", "let")
+        }
+        for (code in listOf("fn f<T: |>() {}", "fn f<T: ?|>() {}", "fn f<T: Show + |>() {}", "fn f<T: ?app.Show + ?|>() {}")) {
+            assertContainsElements(offered(types + code), "Show")
+            assertDoesntContain(offered(types + code), "Item", "u64", "helper", "let")
+        }
+        assertContainsElements(offered(types + "fn f<X>() -> Result<u64, |> {}"), "Item", "X")
+        assertDoesntContain(offered(types + "fn f<X>() -> Result<u64, |> {}"), "helper", "needs", "let")
+        assertContainsElements(offered("fn f(count: u64) requires count > 1 && | {}"), "count")
+        check("fn f(count: u64) requires count > 1 | {}", "ensures")
+        assertContainsElements(offered("@inline |"), "pub", "fn")
+        assertSameElements(offered("enum Way { Up, Down }\nfn f(w: Way) { match w { | } }"), ".Up", ".Down", "Way", "_")
+        assertDoesntContain(offered(types + "fn f(n: Item) fails { Item } { fail | }"), words + "if")
+        assertContainsElements(offered(types + "fn f(n: Item) fails { Item } { fail | }"), "Item", "n", "helper")
+    }
+
+    /** Those that most signatures have come first. */
+    fun testPopular() {
+        addEffects()
+        myFixture.addFileToProject("many.blood", "namespace many\n" + (1..5).joinToString("") { "fn f$it() needs { std.sys.Net } fails { std.sys.IoError } {}\n" })
+        assertEquals(listOf("Net", "Fs"), offered("fn f() needs { | }"))
+        assertEquals("IoError", offered("fn f() fails { | }").first())
+    }
+
+    fun testErrors() {
+        addEffects()
+        val offered = offered("struct Bad {}\nstruct Own {}\nfn g() fails { Bad } {}\nfn f() fails { | } { std.sys.load(\"\")? }")
+        assertEquals(listOf("IoError", "Bad", "Own"), offered.take(3))
+        assertDoesntContain(offered, "match", "u8", "g")
+        check("fn f() fails { std.sys.| }", "IoError")
+        assertEquals("IoError", offered("struct Own {}\nfn f() needs { std.sys.Fs } fails { | }").first())
+        assertEquals("Own", offered("struct Other {}\nstruct Own {}\nfn f() fails { Own } { fail | }").first())
+    }
+
+    fun testTypes() {
+        for (code in listOf("fn f(a: |) {}", "fn f() -> |", "struct A { a: | }", "fn f() { let a: | = 1 }", "fn f(a: Vec<|>) {}")) {
+            assertContainsElements(offered(code), "u8", "Vec", "std")
+            assertDoesntContain(offered(code), "match", "fn", "needs", "f")
+        }
+        assertContainsElements(offered("fn f() { shapes.Box { width: | } }"), "f", "if")
+        check("fn f(|) {}", "move", "mut")
+    }
+
+    fun testDeclarations() {
+        assertContainsElements(offered("|"), "pub", "fn", "struct")
+        assertContainsElements(offered("fn a() {}\n|"), "pub", "fn", "struct")
+        assertDoesntContain(offered("fn a() {}\n|"), "match", "needs", "u8", "a")
+        assertDoesntContain(offered("fn a() {\n    |\n}"), "pub", "struct", "needs")
+    }
+
+    fun testArms() {
+        assertEquals(listOf(".Circle", ".Empty"), offered("fn f(s: shapes.Shape) { match s { | } }").take(2))
+        assertEquals(listOf("inserted: fn f(s: shapes.Shape) { match s { .Circle { r } =>  } }"), offered("fn f(s: shapes.Shape) { match s { .Ci| } }"))
+        check("fn f(s: shapes.Shape) { match s {\n .Empty => 1\n .|\n } }", "Circle")
+        assertEquals(listOf("inserted: fn f(s: shapes.Shape) { match s { .Empty => 1 } }"), offered("fn f(s: shapes.Shape) { match s { .Em| => 1 } }"))
+    }
+
     fun testNames() {
         val offered = offered("const LIMIT: u8 = 1\nfn helper() {}\nfn f(first: u8) { let second = 1\n | }")
         assertContainsElements(offered, "first", "second", "helper", "LIMIT", "Vec", "Option", "shapes", "std", "match", "u8")
@@ -87,7 +184,8 @@ class CompletionTest : BasePlatformTestCase() {
 
     fun testNothingAtNewNames() {
         for (code in listOf("fn f() { let co| }", "fn f() { let co| = 1 }", "fn f(a: u8) { for co| in a {} }", "fn co|", "struct co|")) assertEmpty(code, offered(code).filterNot { it.startsWith("inserted") })
-        assertContainsElements(offered("fn f(count: u8) { let a = co| }"), "count", "const")
+        assertEquals(listOf("inserted: fn f(count: u8) { let a = count }"), offered("fn f(count: u8) { let a = cou| }"))
+        assertContainsElements(offered("fn f(count: u8) { co| }"), "count", "continue")
     }
 
     fun testNothingInTexts() {

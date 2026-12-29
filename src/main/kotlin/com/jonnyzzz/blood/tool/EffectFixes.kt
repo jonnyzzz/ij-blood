@@ -13,6 +13,7 @@ import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodTokens
 import com.jonnyzzz.blood.psi.BloodScope
+import com.jonnyzzz.blood.psi.Effects
 import com.jonnyzzz.blood.psi.Expressions
 import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
@@ -88,7 +89,7 @@ class AddEffect(private val clause: String, private val names: List<String>, pri
     private fun place(file: PsiFile): PsiElement? = if (file is BloodFile) offset()?.let(file::findElementAt) else null
 
     /** A test needs no `fails`, and what implements a trait or a service has the signature of that. */
-    private fun function(place: PsiElement): NamedElement? {
+    internal fun function(place: PsiElement): NamedElement? {
         val top = generateSequence(place) { it.parent }.firstOrNull { it.parent is BloodFile } as? NamedElement
         return top?.takeIf { it.kind == Kind.FUNCTION && BloodScope.body(it)?.textRange?.contains(place.textRange) == true }
     }
@@ -103,7 +104,7 @@ class AddEffect(private val clause: String, private val names: List<String>, pri
     }
 
     /** Where to put the names, and with what around them. */
-    private fun insert(function: NamedElement): Pair<Int, String>? {
+    internal fun insert(function: NamedElement): Pair<Int, String>? {
         val body = BloodScope.body(function) ?: return null
         val parts = generateSequence(function.children.firstOrNull { it.elementType === BloodElements.PARAMETERS }?.nextSibling) { it.nextSibling }.takeWhile { it !== body }.toList()
         val word = parts.firstOrNull { it.text == clause && next(it).elementType === BloodElements.BLOCK }
@@ -125,6 +126,33 @@ class AddEffect(private val clause: String, private val names: List<String>, pri
     private fun shortened(name: String, function: NamedElement): String {
         val namespace = Paths.namespace(function)
         return if (namespace.isNotEmpty() && name.substringBeforeLast('.', "").split('.').joinToString(".") { plainName(it) } == namespace) name.substringAfterLast('.') else name
+    }
+
+    /** All at once, since the compiler only tells of one after the other. */
+    inner class All : IntentionAction {
+        private var title = "Add all that is missing to 'needs' and 'fails'"
+        override fun getText(): String = title
+        override fun getFamilyName(): String = "Add all that is missing to 'needs' and 'fails'"
+        override fun startInWriteAction(): Boolean = true
+
+        private fun missing(file: PsiFile?): Pair<NamedElement, List<Pair<String, List<String>>>>? {
+            val function = file?.let(::place)?.let(::function) ?: return null
+            return function to listOf("needs", "fails").map { clause -> clause to (Effects.missing(function, clause).map { it.path } + if (clause == this@AddEffect.clause) names else emptyList()).distinct() }.filter { it.second.isNotEmpty() }
+        }
+
+        override fun isAvailable(project: Project, editor: Editor?, file: PsiFile?): Boolean {
+            val all = missing(file)?.second?.takeIf { found -> found.sumOf { it.second.size } > 1 } ?: return false
+            title = "Add " + all.joinToString(" and ") { (clause, names) -> names.joinToString { "'${it.substringAfterLast('.')}'" } + " to '$clause'" }
+            return true
+        }
+
+        override fun invoke(project: Project, editor: Editor?, file: PsiFile?) {
+            val (function, all) = missing(file) ?: return
+            val document = file!!.viewProvider.document ?: return
+            // From the end on. If both go to one place, then `needs` comes first
+            for ((at, text) in all.reversed().mapNotNull { (clause, names) -> AddEffect(clause, names, null, offset).insert(function) }) document.insertString(at, text)
+            PsiDocumentManager.getInstance(project).commitDocument(document)
+        }
     }
 
     companion object {

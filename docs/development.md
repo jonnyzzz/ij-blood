@@ -27,6 +27,9 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `tool/Check.kt` | Runs `blood check` and shows its errors |
 | `tool/Lint.kt` | The warnings of `blood lint`, which runs after a check without errors, and their fixes |
 | `tool/EffectFixes.kt` | Fixes for a missing `needs` or `fails`, from the text of the compiler's errors |
+| `tool/UnknownNames.kt` | Which name an error is about, and the fix with the name that the compiler suggests |
+| `features/Spot.kt` | What may stand at the caret, from the tokens in front, so that completion leaves out the rest |
+| `psi/Effects.kt` | The services and errors of a signature and of a body, and an index of how often signatures have each |
 | `tool/Mirror.kt` | The copy of a package or a workspace with the text of the editors, for the checks while someone types |
 | `tool/Library.kt` | The standard library. An installed Blood has no sources of it, so this puts them together from `blood map` and `blood show`, once for each version, in the IDE's caches |
 
@@ -40,6 +43,8 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 - **Raise `DeclarationIndex.getVersion()` when what it stores changes**, which includes the parser and the order of `Kind`.
 - **No long search in one read action.** The window freezes as soon as something wants to write. `Implementations` asks the index for the name,
   since a search for all mentions of a service froze a big project for 7 seconds.
+- **Completion leaves out what Blood doesn't take there**, but never what it does. After a change to `Spot` or to the lists of words, take words
+  out of Blood's own code and see whether completion still offers them. That found five places that were too strict.
 - **Lookahead and recursion have limits** (`MAX_AHEAD`, `MAX_DEPTH`). Without them, broken code hangs the editor.
 - **References are soft**, and a name that is too ambiguous leads nowhere (`MAX_CHOICES`) rather than to a guess.
 - **The compiler's errors don't use `ExternalAnnotator`.** The IDE asks one only after a change of the text, and not reliably after a save, even
@@ -104,6 +109,10 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 - `html"<p>"` calls the `@interpolator` function `html.begin`, and then `finish` of what that returns.
 - **`blood lint --json` prints the errors of `blood check`** and no findings if there are errors, so the plugin runs it only after a check without
   any. It ends with 1 if it found something. The place of an unused variable covers the rest of its block, and 0.0.23 gives none for a whole definition.
+- **The clauses of a function have one order:** `from`, `needs`, `fails`, `requires`, `ensures`. The last two take a condition without braces.
+- **An `impl` is always `impl Trait for Type`**, and no trait or service can be the type of a parameter. An error is a struct or an enum.
+- **Errors come one step at a time.** While a name is unknown, there are no errors about types, and of a function's missing services and errors
+  it tells only the first. So `AddEffect.All` looks for the others itself.
 - **`blood new` replaces no files** and refuses instead. A package's name has only ASCII letters, digits, `_` and `.`.
 - **A parameter without `move` or `mut` is only borrowed**, a `str` too: it can't be moved out, and no part of it returned that doesn't copy. One with
   `mut` has to have a value at the end, needs `mut x` in the call, and works for numbers too. `move` in the call is optional.
@@ -138,6 +147,7 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | The parameters shown in a call | `ParameterInfoTest`, `ClosureParameterTypesTest` |
 | The compiler's errors, with a script in place of `blood` | `CheckTest` |
 | Fixes for a missing `needs` or `fails`, with the messages of Blood 0.0.23 | `EffectFixesTest` |
+| Unknown names, with the messages of Blood 0.0.26 | `UnknownNamesTest` |
 | Run icons, links, and reading what `blood` prints | `ToolTest` |
 | The tree of tests, with a script in place of `blood` | `TestTreeTest` |
 
@@ -173,7 +183,8 @@ DEMO=<a project> python3 docs/screenshots/tool/make.py "/Applications/IntelliJ I
 ```
 
 - **What a script can check:** `error`, `has` (text in a file), `follow` (where a link in the output leads), `console`, `tests` (the rows of the
-  tree) and `dialog`. The commands are in `Shot.java`.
+  tree), `problems` (each error with its range), `until` (how long until an error shows), `offers` (what completion lists) and `dialog`. The commands are in `Shot.java`.
+- **`offers` needs the window to have the focus**, and says so if it hasn't. The IDE closes the list at once then, with any version of the plugin.
 - **Look at the pictures too.** A run without errors in the log once had an empty tree.
 - **Start with `smart`**, which waits for the index, and `wait` some seconds. On a busy computer, the icons in the gutter come later.
 - **Try an action more than once** if it opens a file or a project. New Project once left the IDE locked with all processors busy, but not

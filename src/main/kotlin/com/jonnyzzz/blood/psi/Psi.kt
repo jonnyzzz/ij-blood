@@ -311,9 +311,9 @@ object Paths {
         return absolute(namespace, element.owners.joinToString(".") { plainName(it.text) })
     }
 
-    /** In the namespace `std`, `fn std.text.trim` has its whole path already. */
+    /** In the namespace `std`, `fn std.text.trim` has its whole path already, and in `std.log`, `service std.Log` too. */
     fun absolute(namespace: String, name: String): String =
-        if (namespace.isNotEmpty() && (name == namespace || name.startsWith(namespace.substringBefore('.') + "."))) name else join(namespace, name)
+        if (namespace.isNotEmpty() && (name == namespace || name == namespace.substringBefore('.') || name.startsWith(namespace.substringBefore('.') + "."))) name else join(namespace, name)
 }
 
 /** The names of the trait and of the type in `impl<T> std.Eq for app.Pair<T>`. */

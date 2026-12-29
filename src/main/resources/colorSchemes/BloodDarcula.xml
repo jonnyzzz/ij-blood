@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The IDE's own colors for variables are those of plain text -->
+<!-- The IDE's own colors for variables are those of plain text, and needs and fails are what a signature is read for -->
 <list>
   <option name="BLOOD_VARIABLE">
     <value>
@@ -9,6 +9,11 @@
   <option name="BLOOD_PARAMETER">
     <value>
       <option name="FOREGROUND" value="D9B77E"/>
+    </value>
+  </option>
+  <option name="BLOOD_EFFECT">
+    <value>
+      <option name="FOREGROUND" value="F2789F"/>
     </value>
   </option>
 </list>
