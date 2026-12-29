@@ -15,6 +15,7 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `psi/BloodReference.kt` | What a name means: variables, then paths, then members |
 | `psi/Implementations.kt` | Which functions implement one of a trait or a service |
 | `psi/Types.kt`, `psi/Members.kt` | Simple types of expressions, and all that a type or a namespace has |
+| `features/ImplementTrait.kt` | Implement Trait and the missing functions of an `impl`. `Signatures` writes those as another file needs them |
 | `features/`, `Editing.kt` | The IDE's features, registered in `plugin.xml` |
 | `run/Commands.kt`, `run/Run.kt` | The commands behind the icons in the gutter, and running them in a plain console |
 | `run/TestRuns.kt` | What `blood test --json` says, and the way to the tree of tests, if the IDE has one |
@@ -72,6 +73,12 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 - **`blood check` and `blood test` read saved files only.** The IDE saves all before it runs something.
 - **In a workspace, errors have paths from the folder of `workspace.blood`**, also if `blood check` runs in a package. But for a package that isn't a
   member, they start at the package. `Checks` accepts both.
+- **An error of a whole function has its place in another form** in 0.0.23: `(a.f) at expression 0 (in a.blood:3:1)`, where 3:1 is the start of the
+  comment above the function. 0.0.26 names the braces of the body instead. The plugin underlines the function's name.
+- **A failed `assert a == b` prints `1 != 2`** in `detail`, behind the line with the place, for numbers and strings. For lists, structs and `bool` it prints no
+  values. `std.test.expect(got, want)` has them for more types.
+- **An `impl` can't repeat `from { .. }` or the default values of its trait**, and has to repeat `needs` and `fails`. `Self` is fine in it. Blood has nothing
+  like `todo()`, so Implement Trait leaves the code empty, and the compiler says what is missing.
 - **Since 0.0.23, Blood keeps its data in `~/.cache/blood/v1/ws/<key>`**, and before in `.blood` in the project. The key depends on the folder, so
   the copy for checks while typing has the same path each time, and doesn't fill the disk with new ones.
 - **The path in an error of `blood check` is behind the last ` at `**, since messages have that word too, as in "provide it at the root".
@@ -111,6 +118,8 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | Completion | `CompletionTest` |
 | Rename and Safe Delete | `RefactoringTest` |
 | Introduce Variable | `IntroduceVariableTest` |
+| Implement Trait, and missing functions | `ImplementTraitTest` |
+| The parameters shown in a call | `ParameterInfoTest`, `ClosureParameterTypesTest` |
 | The compiler's errors, with a script in place of `blood` | `CheckTest` |
 | Fixes for a missing `needs` or `fails`, with the messages of Blood 0.0.23 | `EffectFixesTest` |
 | Run icons, links, and reading what `blood` prints | `ToolTest` |
@@ -126,7 +135,7 @@ At Blood's commit `bcce56d`, all 5,931 files parse without problems. In every ei
 the labels and 97.6% of the members lead to a declaration. The test fails somewhat below that. Raise these limits when resolving gets better, and
 don't lower them to make a change pass.
 
-The same test passes with the 6,135 files of Blood 0.0.23.
+The same test passes with the 6,135 files of Blood 0.0.23 and the 6,553 of 0.0.26.
 
 No test runs the real `blood`: the screenshot tool does. After a change to resolving or to Rename, it is worth it to rename some hundred random
 declarations in packages of a copy of Blood, and to run `blood check` on each result. That found most of Rename's bugs, which no other test had.
@@ -153,6 +162,9 @@ DEMO=<a project> python3 docs/screenshots/tool/make.py "/Applications/IntelliJ I
 - Each run leaves a folder `blood-shot-*` with the log in the temporary folder. Delete it afterwards.
 
 ## Pictures and video
+
+The IDE closes hints and lists when its window loses the focus, so a script with those takes it with `focus`, and `active` checks that. Record only while
+nobody uses the computer: what someone types goes into the recording.
 
 `docs/screenshots/tool/make.py` makes all of them in one go, in an installed IntelliJ IDEA on macOS with settings of its own, from what
 `docs/screenshots/tool/script.txt` says and with the code in `docs/screenshots/demo`:

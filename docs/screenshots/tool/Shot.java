@@ -44,8 +44,10 @@ import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 import javax.swing.JFrame;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JTree;
 import javax.swing.text.JTextComponent;
 import javax.swing.RootPaneContainer;
@@ -103,6 +105,8 @@ public class Shot implements StartupActivity.DumbAware {
     private void prepare() {
         frame = WindowManager.getInstance().getFrame(project);
         frame.setExtendedState(JFrame.NORMAL);
+        // Colors and errors come sooner than after the usual 300 ms, since nobody waits for them here
+        com.intellij.codeInsight.daemon.DaemonCodeAnalyzerSettings.getInstance().setAutoReparseDelay(50);
         frame.setSize(width, height);
         for (String id : ToolWindowManager.getInstance(project).getToolWindowIds()) ToolWindowManager.getInstance(project).getToolWindow(id).hide();
         for (var file : FileEditorManager.getInstance(project).getOpenFiles()) FileEditorManager.getInstance(project).closeFile(file);
@@ -111,7 +115,7 @@ public class Shot implements StartupActivity.DumbAware {
     /** What the IDE says about its license isn't about the plugin. */
     private static void hideLicense(Container parent) {
         for (var child : parent.getComponents()) {
-            if (child.getClass().getName().contains("BalloonImpl") || child.getAccessibleContext() != null && String.valueOf(child.getAccessibleContext().getAccessibleName()).endsWith("Trial")) child.setVisible(false);
+            if (child.getClass().getName().contains("BalloonImpl") && find((Container) child, JComponent.class, x -> x.getClass().getName().contains("ParameterInfo")) == null || child.getAccessibleContext() != null && String.valueOf(child.getAccessibleContext().getAccessibleName()).endsWith("Trial")) child.setVisible(false);
             else if (child instanceof Container inside) hideLicense(inside);
         }
     }
@@ -167,7 +171,8 @@ public class Shot implements StartupActivity.DumbAware {
                         if (c == '\n') CommandProcessor.getInstance().executeCommand(project, () -> EditorActionManager.getInstance().getActionHandler(IdeActions.ACTION_EDITOR_ENTER).execute(editor, null, context), "Enter", null);
                         else TypedAction.getInstance().actionPerformed(editor, c, context);
                     });
-                    Thread.sleep(90);
+                    // A person stops between words, and the IDE uses that to look at the code
+                    Thread.sleep(c == '\n' ? 450 : " ,:(".indexOf(c) >= 0 ? 170 : 75);
                 }
             }
             case "action" -> onScreen(() -> {
@@ -193,6 +198,8 @@ public class Shot implements StartupActivity.DumbAware {
                 frame.toFront();
                 IdeFocusManager.getInstance(project).requestFocus(editor().getContentComponent(), true);
             });
+            // The IDE closes its hints and lists without it
+            case "active" -> { for (int i = 0; !frame.isActive(); i++) { if (i > 100) throw new IllegalStateException("The window has no focus"); Thread.sleep(50); } }
             case "listed" -> onScreen(() -> {
                 if (LookupManager.getActiveLookup(editor()) == null) throw new IllegalStateException("No completion is shown. Has the editor the focus? " + editor().getContentComponent().hasFocus() + ", " + frame.isActive());
             });
@@ -276,6 +283,8 @@ public class Shot implements StartupActivity.DumbAware {
                 for (var popup : com.intellij.openapi.ui.popup.StackingPopupDispatcher.getInstance().getPopupStream().toList()) {
                     if (popup instanceof com.intellij.ui.popup.list.ListPopupImpl list) { list.handleSelect(true); return; }
                     var list = popup instanceof com.intellij.ui.popup.AbstractPopup p ? com.intellij.util.ui.UIUtil.findComponentOfType(p.getComponent(), javax.swing.JList.class) : null;
+                    // The line with this text, or the selected one
+                    if (list != null && !text.isEmpty()) select(list, text);
                     var enter = list == null ? null : list.getActionForKeyStroke(javax.swing.KeyStroke.getKeyStroke("ENTER"));
                     if (enter != null) { enter.actionPerformed(new java.awt.event.ActionEvent(list, java.awt.event.ActionEvent.ACTION_PERFORMED, "enter")); return; }
                 }
@@ -284,6 +293,14 @@ public class Shot implements StartupActivity.DumbAware {
             case "stop" -> onScreen(() -> recorder.stop());
             default -> throw new IllegalStateException("What is " + command + "?");
         }
+    }
+
+    private static <T> void select(JList<T> list, String text) {
+        for (int i = 0; i < list.getModel().getSize(); i++) {
+            var line = list.getCellRenderer().getListCellRendererComponent(list, list.getModel().getElementAt(i), i, false, false);
+            if (line instanceof JLabel label && String.valueOf(label.getText()).contains(text)) { list.setSelectedIndex(i); return; }
+        }
+        throw new IllegalStateException("The list has no " + text);
     }
 
     private volatile long began;

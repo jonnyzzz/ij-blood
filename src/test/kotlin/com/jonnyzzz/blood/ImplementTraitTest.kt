@@ -30,6 +30,13 @@ class ImplementTraitTest : BasePlatformTestCase() {
         assertEquals("namespace a\n\nimpl<X: Eq, Y> BigThing for b.HTTPLine<X, Y> {\n    fn go(p: Self) {\n        \n    }\n}\n", FileDocumentManager.getInstance().getDocument(made)!!.text)
     }
 
+    /** One goes on typing between the braces, on a line of its own. */
+    fun testWithoutFunctions() {
+        myFixture.configureByText("a.blood", "struct P {}\ntrait <caret>T {}\n")
+        implement("P")
+        myFixture.checkResult("struct P {}\ntrait T {}\n\nimpl T for P {\n    <caret>\n}\n")
+    }
+
     fun testTypeArguments() {
         TemplateManagerImpl.setTemplateTesting(testRootDisposable)
         myFixture.configureByText("a.blood", "namespace a\nstruct P {}\ntrait <caret>Into<A> { fn go(p: Self, a: A) -> Vec<A> }\n")

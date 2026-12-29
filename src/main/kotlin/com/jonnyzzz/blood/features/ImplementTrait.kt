@@ -167,7 +167,7 @@ class ImplementTrait : IntentionAction {
 
         internal fun bodies(functions: List<String>, file: PsiFile): String {
             val indent = " ".repeat(CodeStyle.getIndentOptions(file).INDENT_SIZE)
-            return functions.joinToString("\n") { "\n$indent$it {\n\n$indent}" } + if (functions.isEmpty()) "" else "\n"
+            return functions.joinToString("\n") { "\n$indent$it {\n\n$indent}" } + if (functions.isEmpty()) "\n\n" else "\n"
         }
 
         /** The innermost trait or `impl` with [offset] in front of its braces. */
@@ -184,13 +184,14 @@ class ImplementTrait : IntentionAction {
         /** Lets one type what the [open] type parameters of the trait are, and goes to the first empty function behind [from]. */
         internal fun edit(project: Project, editor: Editor, file: PsiFile, impl: ImplElement, from: Int, open: List<NamedElement>) {
             val body = BloodScope.body(impl)?.children.orEmpty().firstOrNull { it is NamedElement && it.kind == Kind.FUNCTION && it.textRange.endOffset > from && isEmpty(it) }
-            val inside = body?.let { BloodScope.body(it) }?.textRange?.startOffset?.let { editor.document.createRangeMarker(it + 1, it + 2) }
+            // Without functions, code goes between the braces of the `impl`
+            val inside = BloodScope.body(body ?: impl)?.takeIf { '\n' in it.text }?.textRange?.startOffset?.let { editor.document.createRangeMarker(it + 1, it + 2) }
             fun finish() {
                 if (editor.isDisposed) return
                 if (inside != null && inside.isValid) {
                     val line = editor.document.getLineNumber(inside.startOffset) + 1
                     val at = editor.document.getLineStartOffset(line)
-                    val indent = " ".repeat(2 * CodeStyle.getIndentOptions(file).INDENT_SIZE)
+                    val indent = " ".repeat((if (body == null) 1 else 2) * CodeStyle.getIndentOptions(file).INDENT_SIZE)
                     WriteCommandAction.runWriteCommandAction(project, "Implement Trait", null, { editor.document.insertString(at, indent) }, file)
                     editor.caretModel.moveToOffset(at + indent.length)
                     inside.dispose()

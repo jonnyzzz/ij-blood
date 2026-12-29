@@ -7,6 +7,7 @@ hide Project
 end
 top 17
 focus
+active
 record
 wait 600
 type \n/// What tea for two costs,
