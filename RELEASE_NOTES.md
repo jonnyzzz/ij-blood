@@ -1,3 +1,22 @@
+# 1.152
+
+Fixes for common errors, types in gray, templates, and help with `package.blood`.
+
+## New
+- **Fixes for more errors**, each for only that one: add the missing arms of a `match` or a missing field, convert a number with `.to_u64()` and the
+  like, take a parameter by `move` or add `.clone()`, and handle an error with `try` and `catch`.
+- **The types of variables in gray**, such as `let count: u64 = lines.len()`, where the code doesn't say them. **Settings | Editor | Inlay Hints** turns
+  them off.
+- **Templates.** `list.for` and Tab makes a loop, and `way.match` a `match` with all arms. There are also `.let`, `.if`, `.try`, `.return` and `.not`, and
+  `main`, `pfn`, `tst`, `iter` and `fori` for new code.
+- **Completion in `package.blood` and `workspace.blood`:** the fields, and Blood's own packages together with the access they need. The icon next to
+  `Package` runs `blood pkg lock` and other commands.
+- **Why there are no errors.** If Blood can't check the code, a line above it says why, such as a mistake in `package.blood`, a dependency that
+  isn't locked, or a version of Blood that isn't installed. Before, the errors just went away.
+
+## Fixed
+- A word such as `ne`, which becomes `needs`, isn't underlined while you type it.
+
 # 1.151
 
 Typing Blood: completion that fits the place, colors for `needs` and `fails`, and more fixes.

@@ -91,6 +91,7 @@
         <annotator language="Blood" implementationClass="com.jonnyzzz.blood.tool.LintWarnings"/>
         <additionalLibraryRootsProvider implementation="com.jonnyzzz.blood.tool.LibraryRoots"/>
         <postStartupActivity implementation="com.jonnyzzz.blood.tool.AddLibrary"/>
+        <editorNotificationProvider implementation="com.jonnyzzz.blood.tool.RefusalBanner"/>
         <applicationConfigurable parentId="language" id="com.jonnyzzz.blood" displayName="Blood" instance="com.jonnyzzz.blood.tool.BloodConfigurable"/>
     </extensions>
 

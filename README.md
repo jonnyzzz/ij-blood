@@ -46,6 +46,12 @@ It is a preview, not signed, and may come with an older version of the plugin.
 - Call Hierarchy: who calls a function, and what it calls
 - The warnings of `blood lint` in the editor, with fixes for the simple ones. They appear once the file has no errors
 - Fixes that add a missing service to `needs` and a missing error to `fails`, from what the compiler says. Each error shows at its own line, with a fix for only that
+- Fixes for other errors, each for only that one: missing arms of a `match`, a missing field, a number of another type, a value that has to be moved or
+  cloned, and an error to handle with `try` and `catch`
+- The types of variables in gray, where the code doesn't say them. **Settings | Editor | Inlay Hints** turns them off
+- Templates: `.let`, `.match`, `.if`, `.for`, `.try`, `.return` and `.not` behind an expression, and `main`, `pfn`, `tst`, `iter` and `fori`, each with Tab
+- Completion in `package.blood` and `workspace.blood`, with Blood's own packages and the access they need, and a menu that runs `blood pkg lock` and others
+- The reason above the code if Blood can't check it, such as a mistake in `package.blood` or a version that isn't installed
 - A fix that changes an unknown name to the one that the compiler suggests
 - Introduce Variable, which puts an expression into a `let`, and says why if that would change what the code does
 - Extract Function, which turns selected code into a function with the parameters, results, `needs` and `fails` it takes, or says why it can't

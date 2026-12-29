@@ -41,7 +41,9 @@ import com.jonnyzzz.blood.psi.targets
 class SourceCompletion : CompletionContributor() {
     override fun fillCompletionVariants(parameters: CompletionParameters, result: CompletionResultSet) {
         val position = parameters.position
-        if (position.containingFile !is BloodFile || position.elementType in SILENT || parameters.originalPosition.elementType === BloodTokens.CHAR) return
+        if (position.containingFile !is BloodFile) return
+        if (PackageCompletion.isPackage(parameters.originalFile.name)) return PackageCompletion.fill(position, parameters.originalFile.name, result)
+        if (position.elementType in SILENT || parameters.originalPosition.elementType === BloodTokens.CHAR) return
         val element = position.parent
         val before = back(element)
 
