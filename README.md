@@ -42,12 +42,17 @@ It is a preview, not signed, and may come with an older version of the plugin.
 - Implement Trait, which writes the `impl` for a type in the same file or in a new one, and a fix that adds the functions an `impl` lacks
 - Go to Implementation, from a trait, a service or one of their functions
 - The parameters of a function while you type its arguments
+- Call Hierarchy: who calls a function, and what it calls
+- The warnings of `blood lint` in the editor, with fixes for the simple ones. They appear once the file has no errors
 - Fixes that add a missing service to `needs` and a missing error to `fails`, from what the compiler says
 - Introduce Variable, which puts an expression into a `let`, and says why if that would change what the code does
+- Extract Function, which turns selected code into a function with the parameters, results, `needs` and `fails` it takes, or says why it can't
+- Change Signature, which adds, removes, reorders and renames parameters, also in calls and implementations
 - Safe Delete, which shows a declaration's usages first if there are any
 - Quick documentation, with the signature, the contract and the `///` comments
 - Go to Class and Go to Symbol, the structure view and breadcrumbs
 - **New | Blood File**, which starts with the namespace
+- **New Project | Blood**, for a program, a library or a workspace, made by `blood new`
 - Indents for new lines, comments that go on after Enter, closing quotes, errors for unpaired brackets, bracket matching, folding and line comments
 
 ### Limits
@@ -59,6 +64,8 @@ It is a preview, not signed, and may come with an older version of the plugin.
 - To check a file, the plugin runs `blood check`. Before version 0.0.23, Blood keeps its data for that in a folder `.blood` in your project
   ([#5](https://github.com/jonnyzzz/ij-blood/issues/5)). Update Blood, or add the folder to your `.gitignore`. Checks run only in projects that
   you trust, and you can turn them off in the settings.
+- Extract Function refuses code whose types it doesn't know for sure, and code that leaves the function with `return`. Write the type
+  at the `let`, or select less.
 - Blood has no formatter yet, so there is no Reformat Code ([#1](https://github.com/jonnyzzz/ij-blood/issues/1)).
 - The results of tests appear when all of them have ended, since Blood reports none before that ([anomalyco/blood#5811](https://github.com/anomalyco/blood/issues/5811)).
 

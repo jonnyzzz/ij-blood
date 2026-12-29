@@ -41,6 +41,7 @@ import com.jonnyzzz.blood.psi.next
 import com.jonnyzzz.blood.psi.plainName
 import com.jonnyzzz.blood.psi.targets
 
+private val ASSIGNING = setOf("+=", "-=", "*=", "/=", "%=")
 private const val TITLE = "Extract Function"
 
 /** Moves the selected statements or expression into a function of their own, behind the one that they are in. */
@@ -344,7 +345,16 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
 
     // Types
 
-    private fun typeOf(variable: NamedElement): String = written(variable) ?: type(Types.ofNamed(variable)?.takeIf { isSure(declaration(variable)) } ?: refuse("The type of '${variable.name}' isn't known. Write it where the variable is declared"))
+    private fun typeOf(variable: NamedElement): String = written(variable) ?: type(Types.ofNamed(variable)?.takeIf { isSure(declaration(variable)) } ?: ofAssigned(variable) ?: refuse("The type of '${variable.name}' isn't known. Write it where the variable is declared"))
+
+    /** After `let sum = 0`, a later `sum += a.price` says which number it is, since both sides have one type. */
+    private fun ofAssigned(variable: NamedElement): BloodType? = mentions.asSequence().filter { variable(it) == variable }.mapNotNull { mention ->
+        val sign = next(mention)
+        if (sign.elementType !== BloodTokens.EQ && (sign.elementType !== BloodTokens.OPERATOR || sign!!.text !in ASSIGNING)) return@mapNotNull null
+        val value = next(sign) ?: return@mapNotNull null
+        val end = generateSequence(value) { next(it) }.takeWhile { it === value || !Expressions.isStart(it) && it.elementType !== BloodTokens.RBRACE && it.elementType !== BloodTokens.COMMA && it.text != ";" }.last()
+        sure(value, end)?.takeIf { it.name != "str" && it.name in BloodWords.PRIMITIVES }
+    }.firstOrNull()
 
     /** What declares [variable]: a `let`, a loop, an arm or the parameters. */
     private fun declaration(variable: PsiElement): PsiElement = generateSequence(variable.parent) { it.parent }.first { it.elementType !== BloodElements.PATTERN }

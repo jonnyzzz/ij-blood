@@ -1,11 +1,17 @@
 # 1.150
 
-Implement Trait, Go to Implementation, and the parameters of a function while you type.
+Implement Trait, Extract Function, Change Signature, Call Hierarchy, the warnings of `blood lint`, and New Project.
 
 ## New
 - **Implement Trait.** Press **Alt+Enter** on a trait, and choose a type, and whether the `impl` goes to the same file or to a new one. It gets all functions
   that the trait has no code for. In an `impl` that lacks some, **Implement missing functions** adds them.
 - **Go to Implementation** leads from a trait, a service or one of their functions to what implements it.
+- **Extract Function** turns selected code into a function of its own, with the parameters, results, `needs` and `fails` that it takes.
+  It says why if that isn't possible.
+- **Change Signature** adds, removes, reorders and renames parameters, together with all calls and implementations.
+- **Call Hierarchy** shows who calls a function, and what it calls.
+- **Warnings of `blood lint`** in the editor, with fixes for the simple ones. You can turn them off in the settings.
+- **New Project | Blood** makes a program, a library or a workspace.
 - **Parameter Info** shows a function's parameters while you type its arguments, also after completion.
 - **Both sides of a failed `==`** in the tree of tests, for numbers and strings, with a link that compares them.
 - **Enter in a comment** goes on with `///` or `//` in the next line.

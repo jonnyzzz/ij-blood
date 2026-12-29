@@ -1,0 +1,25 @@
+# Extract Function, and who calls the new one: extract-function.gif
+size 1000 520 2
+open cart.blood
+smart
+wait 5000
+hide Project
+top 33
+focus
+record
+wait 1200
+select |let sum = 0\n    for line in lines {\n        sum += line.total()\n    }|
+wait 1500
+action ExtractMethod
+wait 1500
+type subtotal
+wait 900
+action NextTemplateVariable
+wait 1800
+caret fn sub|total
+wait 700
+action CallHierarchy
+wait 3500
+stop
+has cart.blood let sum = subtotal(lines)
+has cart.blood fn subtotal(lines: Vec<Line>) -> u64 {

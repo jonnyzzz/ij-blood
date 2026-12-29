@@ -61,6 +61,11 @@ class ExtractFunctionTest : BasePlatformTestCase() {
 
     fun testVector() = check("struct Vec<T> {}\nfn Vec.new<T>() -> Vec<T> {}\nfn f() { h(«Vec.new<u8>()») }\n", "struct Vec<T> {}\nfn Vec.new<T>() -> Vec<T> {}\nfn f() { h(extracted()) }\n\nfn extracted() -> Vec<u8> {\n    Vec.new<u8>()\n}\n")
 
+    fun testNumberFromUse() {
+        check("struct L { p: u32 }\nfn f(ls: [L]) -> u32 {\n    «let sum = 0\n    for l in ls {\n        sum += l.p\n    }»\n    sum\n}\n", "struct L { p: u32 }\nfn f(ls: [L]) -> u32 {\n    let sum = extracted(ls)\n    sum\n}\n\nfn extracted(ls: [L]) -> u32 {\n    let sum = 0\n    for l in ls {\n        sum += l.p\n    }\n    sum\n}\n")
+        checkRefused("fn f(ls: [u8]) {\n    «let sum = 0\n    for l in ls { sum += 1 }»\n    h(sum)\n}\n", "The type of 'sum' isn't known. Write it where the variable is declared")
+    }
+
     private val effects = "struct E {}\nstruct D {}\nservice S { fn s() }\nservice R { fn r() }\nfn e() -> u8 fails { E } { fail E {} }\nfn n() needs { S } {}\n"
 
     fun testClauses() = check(
