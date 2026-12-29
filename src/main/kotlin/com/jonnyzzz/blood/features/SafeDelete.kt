@@ -37,6 +37,7 @@ internal fun isEntry(element: PsiElement): Boolean {
 class SourceRefactoringSupport : RefactoringSupportProvider() {
     override fun isSafeDeleteAvailable(element: PsiElement): Boolean = isDeletable(element)
     override fun getIntroduceVariableHandler(): RefactoringActionHandler = IntroduceVariable()
+    override fun getExtractMethodHandler(): RefactoringActionHandler = ExtractFunction()
     override fun getChangeSignatureHandler(): ChangeSignatureHandler = ChangeSignature()
 }
 

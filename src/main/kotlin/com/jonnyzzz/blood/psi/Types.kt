@@ -378,6 +378,13 @@ object Types {
      * The type of the expression that starts with [first]. A plain number may still get its type from later code, unless [isSettled], as in
      * `(1 + 2).to_u8()`.
      */
+    /** The type of the expression from [first] to [last]. A number that the code around may give a type has none. */
+    internal fun ofCode(first: PsiElement, last: PsiElement): BloodType? {
+        if (first.elementType === BloodElements.CONTROL || first.elementType === BloodTokens.KEYWORD && first.text == "match") return ofExpression(first, 0)
+        val parts = generateSequence(first) { next(it) }.take(MAX_PARTS).takeWhile { back(it) !== last }.toList()
+        return if (isPlain(parts, 0)) null else ofParts(parts, 0)
+    }
+
     private fun ofExpression(first: PsiElement?, depth: Int, isSettled: Boolean = false): BloodType? {
         if (first == null || depth > MAX_DEPTH) return null
         if (first.elementType === BloodElements.CONTROL) return ofBranches(branches(first), depth)

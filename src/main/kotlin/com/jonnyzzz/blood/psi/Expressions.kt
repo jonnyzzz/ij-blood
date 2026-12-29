@@ -126,7 +126,7 @@ object Expressions {
         leaves(file, range).map { it.parent }.filter { it is ReferenceElement && back(it).elementType !== BloodTokens.DOT }.toList()
 
     /** What the calls on [variable] are given, as in `v.lines.push(..)`. */
-    private fun calls(variable: PsiElement): Sequence<Pair<ReferenceElement, PsiElement>> {
+    internal fun calls(variable: PsiElement): Sequence<Pair<ReferenceElement, PsiElement>> {
         var last: PsiElement = variable
         return generateSequence {
             while (true) {
@@ -162,10 +162,10 @@ object Expressions {
     private fun isBlock(element: PsiElement?) = element.elementType === BloodElements.BLOCK && element!!.firstChild.elementType === BloodTokens.LBRACE
 
     /** `requires` and `ensures` belong to the signature. */
-    private val NO_CODE = setOf("needs", "fails", "from", "requires", "ensures", "provide", "quote", "where")
+    internal val NO_CODE = setOf("needs", "fails", "from", "requires", "ensures", "provide", "quote", "where")
 
     /** Whether the braces hold fields, as in `Line { price: 1 }` and `.Line { price }`. */
-    private fun isLiteral(block: PsiElement): Boolean {
+    internal fun isLiteral(block: PsiElement): Boolean {
         if (isClosure(block) || block.parent.let { it is NamedElement && !it.kind.isLocal } || block.children.firstOrNull().elementType === BloodElements.ARM) return false
         val first = next(block.firstChild)
         return literalOwner(block) != null || first is ReferenceElement && next(first).elementType === BloodTokens.COLON
