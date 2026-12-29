@@ -364,12 +364,14 @@ class CompilerErrors : Annotator {
     override fun annotate(element: PsiElement, holder: AnnotationHolder) {
         if (element !is BloodFile || holder.isBatchMode) return
         val file = element.virtualFile ?: return
+        val told = HashSet<String>()
         for (problem in element.project.service<Checks>().problems(file)) {
             val place = problem.place
             if (!place.isValid || place.startOffset == place.endOffset || place.endOffset > element.textLength) continue
             val fix = AddEffect.of(problem.message, element) { place.takeIf { it.isValid }?.startOffset }
+            for (other in fix?.let { AddEffect.others(it, element) }.orEmpty()) if (told.add(other.message)) holder.newAnnotation(HighlightSeverity.ERROR, other.message).range(other.range).withFix(other.fix).create()
             val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(fix?.range(element) ?: UnknownNames.range(problem.message, element, place.startOffset) ?: named(element, place) ?: place.textRange)
-            fix?.let { shown.withFix(it).withFix(it.All()) }
+            fix?.let(shown::withFix)
             for (name in UnknownNames.suggested(problem.message)) shown.withFix(UseName(problem.message, name) { place.takeIf { it.isValid }?.startOffset })
             shown.create()
         }

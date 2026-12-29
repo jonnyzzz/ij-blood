@@ -25,12 +25,16 @@ import com.jonnyzzz.blood.psi.next
 import com.jonnyzzz.blood.psi.plainName
 import com.jonnyzzz.blood.psi.targets
 
+/** An error that the compiler will tell of once those in front of it are gone. */
+class Other(val message: String, val range: TextRange, val fix: AddEffect)
+
 /**
  * Adds to a function's signature what the compiler says is missing there: a service in `needs`, or an error in `fails`.
  *
  * @property callee the call that fails, if it has no `?` yet
  */
 class AddEffect(private val clause: String, private val names: List<String>, private val callee: String?, private val offset: () -> Int?) : IntentionAction {
+
     override fun getText(): String {
         val what = names.joinToString { "'${it.substringAfterLast('.')}'" }
         return if (callee != null) "Pass $what on with '?'" else "Add $what to '$clause'"
@@ -104,7 +108,7 @@ class AddEffect(private val clause: String, private val names: List<String>, pri
     }
 
     /** Where to put the names, and with what around them. */
-    internal fun insert(function: NamedElement): Pair<Int, String>? {
+    private fun insert(function: NamedElement): Pair<Int, String>? {
         val body = BloodScope.body(function) ?: return null
         val parts = generateSequence(function.children.firstOrNull { it.elementType === BloodElements.PARAMETERS }?.nextSibling) { it.nextSibling }.takeWhile { it !== body }.toList()
         val word = parts.firstOrNull { it.text == clause && next(it).elementType === BloodElements.BLOCK }
@@ -128,33 +132,6 @@ class AddEffect(private val clause: String, private val names: List<String>, pri
         return if (namespace.isNotEmpty() && name.substringBeforeLast('.', "").split('.').joinToString(".") { plainName(it) } == namespace) name.substringAfterLast('.') else name
     }
 
-    /** All at once, since the compiler only tells of one after the other. */
-    inner class All : IntentionAction {
-        private var title = "Add all that is missing to 'needs' and 'fails'"
-        override fun getText(): String = title
-        override fun getFamilyName(): String = "Add all that is missing to 'needs' and 'fails'"
-        override fun startInWriteAction(): Boolean = true
-
-        private fun missing(file: PsiFile?): Pair<NamedElement, List<Pair<String, List<String>>>>? {
-            val function = file?.let(::place)?.let(::function) ?: return null
-            return function to listOf("needs", "fails").map { clause -> clause to (Effects.missing(function, clause).map { it.path } + if (clause == this@AddEffect.clause) names else emptyList()).distinct() }.filter { it.second.isNotEmpty() }
-        }
-
-        override fun isAvailable(project: Project, editor: Editor?, file: PsiFile?): Boolean {
-            val all = missing(file)?.second?.takeIf { found -> found.sumOf { it.second.size } > 1 } ?: return false
-            title = "Add " + all.joinToString(" and ") { (clause, names) -> names.joinToString { "'${it.substringAfterLast('.')}'" } + " to '$clause'" }
-            return true
-        }
-
-        override fun invoke(project: Project, editor: Editor?, file: PsiFile?) {
-            val (function, all) = missing(file) ?: return
-            val document = file!!.viewProvider.document ?: return
-            // From the end on. If both go to one place, then `needs` comes first
-            for ((at, text) in all.reversed().mapNotNull { (clause, names) -> AddEffect(clause, names, null, offset).insert(function) }) document.insertString(at, text)
-            PsiDocumentManager.getInstance(project).commitDocument(document)
-        }
-    }
-
     companion object {
         /** Nobody writes more calls in a row. */
         private const val MAX_CHAIN = 100
@@ -164,6 +141,21 @@ class AddEffect(private val clause: String, private val names: List<String>, pri
         private val CALL = Regex("unhandled_failure: $NAME raises ($NAME(?:, $NAME)*), which (?:is|are) not handled here.*")
         private val VARIANT = Regex("unsupported_type: `\\.\\w+` (?:has no error type to name: this function's `fails` row is empty|is not a variant of any type in this function's `fails` row).*")
         private val NAMES = Regex(NAME)
+
+        /**
+         * The compiler tells only of the first thing that a function lacks, as [first] does. These are the others, each with a fix for only that,
+         * so that every line shows what it lacks.
+         */
+        fun others(first: AddEffect, file: PsiFile): List<Other> {
+            val function = first.place(file)?.let(first::function) ?: return emptyList()
+            return Effects.missing(function).flatMap { site ->
+                val names = site.needs.map { "needs" to it } + site.fails.map { "fails" to it }
+                names.filterNot { (clause, name) -> clause == first.clause && name in first.names }.map { (clause, name) ->
+                    val fix = AddEffect(clause, listOf(name), null, { site.start })
+                    Other("This $clause `$name`, which the signature of `${function.name}` doesn't have", fix.range(file) ?: site.name.textRange, fix)
+                }
+            }
+        }
 
         /** What mends the error with this [message] of the compiler. */
         fun of(message: String, file: PsiFile, offset: () -> Int?): AddEffect? {

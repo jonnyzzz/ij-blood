@@ -9,7 +9,8 @@ Typing Blood: completion that fits the place, colors for `needs` and `fails`, an
 - **`needs`, `fails` and the other clauses** are offered behind the parameters or the result, in the order that Blood wants, and come with their braces.
 - **The arms of a `match`** that are still missing are offered with their fields, such as `.Some { value } => `.
 - **`needs` and `fails` have a color of their own**, in light and dark. You can change it in the color settings.
-- **Add all that is missing** to `needs` and `fails` with one fix. The compiler tells only of one after the other.
+- **All that `needs` and `fails` lack is underlined at once**, each at its own line and with a fix for only that. The compiler tells only of the
+  first one.
 - **Change to a name that exists**, if the compiler suggests one for an unknown name.
 
 ## Fixed

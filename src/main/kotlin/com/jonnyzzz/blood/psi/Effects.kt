@@ -25,6 +25,8 @@ import com.jonnyzzz.blood.BloodTokens
 internal object Effects {
     private const val MAX_CALLS = 300
     private const val MAX_BEFORE = 12
+    private const val MAX_CHAIN = 200
+    private val OUTSIDE = mapOf("needs" to setOf("provide", "quote"), "fails" to setOf("try", "fork", "quote"))
 
     private fun block(function: PsiElement, clause: String): PsiElement? {
         val sign = generateSequence(function.firstChild) { it.nextSibling }.firstOrNull { it.elementType === BloodTokens.KEYWORD && it.text == clause } ?: return null
@@ -37,42 +39,72 @@ internal object Effects {
 
     fun declared(function: PsiElement, clause: String): List<NamedElement> = mentions(function, clause).flatMap(::targets).filter { it.kind.isType }
 
-    /**
-     * Those that the functions that [function] calls have, with the services it calls itself and the errors it raises.
-     *
-     * @param isMissing leaves out what the code handles or provides, and calls without a `?`, which may be handled later
-     */
-    fun inBody(function: PsiElement, clause: String, isMissing: Boolean = false): Set<NamedElement> {
+    /** Those that the functions that [function] calls have, with the services it calls itself and the errors it raises. */
+    fun inBody(function: PsiElement, clause: String): Set<NamedElement> {
         val found = LinkedHashSet<NamedElement>()
-        val body = if (isMissing) BloodScope.body(function as? NamedElement ?: return found) ?: return found else function
-        for (name in PsiTreeUtil.findChildrenOfType(body, ReferenceElement::class.java).asSequence().filter(::isCalled).take(MAX_CALLS)) {
-            if (isMissing && (clause == "fails" && next(next(name)).elementType !== BloodTokens.QUESTION || isWithin(name, body, clause))) continue
-            val target = targets(name).singleOrNull()?.takeIf { it.kind == Kind.FUNCTION && !BloodScope.isGuess(name) } ?: continue
-            found += declared(target, clause)
-            if (clause == "needs") generateSequence(target.parent) { it.parent }.firstOrNull { it is NamedElement && it.kind == Kind.SERVICE }?.let { found.add(it as NamedElement) }
-        }
-        if (clause == "fails") for (sign in PsiTreeUtil.collectElements(body) { it.elementType === BloodTokens.KEYWORD && it.text == "fail" }) {
-            if (isMissing && isWithin(sign, body, clause)) continue
-            val path = generateSequence(next(sign)) { next(it) }.takeWhile { it is ReferenceElement || it.elementType === BloodTokens.DOT }.toList()
-            // The type of `fail Worse.A` is in front of the variant
-            path.asReversed().filterIsInstance<ReferenceElement>().firstNotNullOfOrNull { name -> targets(name).firstOrNull { it.kind.isType } }?.let(found::add)
-        }
+        for (name in calls(function)) found += ofCall(name, clause)
+        if (clause == "fails") for (sign in raises(function)) raised(sign)?.let { found.add(it.second) }
         return found
+    }
+
+    private fun calls(code: PsiElement): Sequence<ReferenceElement> = PsiTreeUtil.findChildrenOfType(code, ReferenceElement::class.java).asSequence().filter(::isCalled).take(MAX_CALLS)
+
+    private fun ofCall(name: ReferenceElement, clause: String): List<NamedElement> {
+        val target = targets(name).singleOrNull()?.takeIf { it.kind == Kind.FUNCTION && !BloodScope.isGuess(name) } ?: return emptyList()
+        val service = if (clause == "needs") generateSequence(target.parent) { it.parent }.firstOrNull { it is NamedElement && it.kind == Kind.SERVICE } as? NamedElement else null
+        return (declared(target, clause) + listOfNotNull(service)).distinctBy { it.path }
+    }
+
+    private fun raises(code: PsiElement): List<PsiElement> = PsiTreeUtil.collectElements(code) { it.elementType === BloodTokens.KEYWORD && it.text == "fail" }.take(MAX_CALLS)
+
+    /** The type of `fail Worse.A` is in front of the variant. */
+    private fun raised(sign: PsiElement): Pair<ReferenceElement, NamedElement>? =
+        generateSequence(next(sign)) { next(it) }.takeWhile { it is ReferenceElement || it.elementType === BloodTokens.DOT }.filterIsInstance<ReferenceElement>().toList().asReversed()
+            .firstNotNullOfOrNull { name -> targets(name).firstOrNull { it.kind.isType }?.let { name to it } }
+
+    /** Where `a.b(c)?.d()` starts, from its `d`. A line break ends no expression, but only a dot goes on with one. */
+    private fun start(name: PsiElement): PsiElement {
+        var first = name
+        repeat(MAX_CHAIN) {
+            var before = back(first).takeIf { it.elementType === BloodTokens.DOT }?.let(::back) ?: return first
+            while (before.elementType === BloodTokens.QUESTION || before.elementType === BloodElements.BLOCK) before = back(before) ?: return first
+            first = before as? ReferenceElement ?: return first
+        }
+        return first
     }
 
     private fun isCalled(name: PsiElement) = next(name).let { it.elementType === BloodElements.BLOCK && it!!.prevSibling === name && it.firstChild.elementType === BloodTokens.LPAREN }
 
-    /** Whether a `try` handles its errors, a `provide` may have its services, or a closure runs it who knows where. */
+    /** Whether a `try` handles its errors, a `provide` may have its services, a `fork` keeps its errors for later, or it runs who knows where. */
     private fun isWithin(place: PsiElement, body: PsiElement, clause: String): Boolean = generateSequence(place) { it.parent }.takeWhile { it !== body }.any { part ->
-        part.elementType === BloodElements.BLOCK && (Types.isClosure(part) || generateSequence(back(part)) { back(it) }.take(MAX_BEFORE).any { it.text == if (clause == "needs") "provide" else "try" })
+        part.elementType === BloodElements.BLOCK && (Types.isClosure(part) || generateSequence(back(part)) { back(it) }.take(MAX_BEFORE).any { it.text in OUTSIDE.getValue(clause) })
     }
 
-    /** What the code of [function] takes and its signature doesn't say. */
-    fun missing(function: NamedElement, clause: String): List<NamedElement> {
-        val declared = declared(function, clause).mapTo(HashSet()) { it.path }
-        // A bundle or an alias may have any of them
-        if (declared(function, clause).any { it.kind == Kind.BUNDLE || it.kind == Kind.TYPE_ALIAS }) return emptyList()
-        return inBody(function, clause, true).filter { declared.add(it.path) }
+    /** A call or a `fail` that takes what the signature lacks. [start] is where the compiler would place an error about it. */
+    class Site(val name: ReferenceElement, val start: Int, val needs: List<String>, val fails: List<String>)
+
+    /**
+     * What the code of [function] takes and its signature doesn't say, each at the first place that takes it. That leaves out what the code handles or
+     * provides, and calls without a `?`, which may be handled later. So this only adds to what the compiler says.
+     */
+    fun missing(function: NamedElement): List<Site> {
+        val body = BloodScope.body(function) ?: return emptyList()
+        fun lacking(clause: String): ((List<NamedElement>) -> List<String>) {
+            val declared = declared(function, clause)
+            // A bundle or an alias may have any of them
+            if (declared.any { it.kind == Kind.BUNDLE || it.kind == Kind.TYPE_ALIAS }) return { emptyList() }
+            val seen = declared.mapTo(HashSet()) { it.path }
+            return { found -> found.map { it.path }.filter(seen::add) }
+        }
+        val needs = lacking("needs")
+        val fails = lacking("fails")
+        val calls = calls(body).map { name ->
+            val isPassedOn = next(next(name)).elementType === BloodTokens.QUESTION && !isWithin(name, body, "fails")
+            Triple(name, start(name), (if (isWithin(name, body, "needs")) emptyList() else ofCall(name, "needs")) to if (isPassedOn) ofCall(name, "fails") else emptyList())
+        }
+        val raises = raises(body).asSequence().filter { !isWithin(it, body, "fails") }.mapNotNull { sign -> raised(sign)?.let { Triple(it.first, sign, emptyList<NamedElement>() to listOf(it.second)) } }
+        return (calls + raises).sortedBy { it.first.textRange.startOffset }.map { (name, start, effects) -> Site(name, start.textRange.startOffset, needs(effects.first), fails(effects.second)) }
+            .filter { it.needs.isNotEmpty() || it.fails.isNotEmpty() }.toList()
     }
 }
 

@@ -112,7 +112,8 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 - **The clauses of a function have one order:** `from`, `needs`, `fails`, `requires`, `ensures`. The last two take a condition without braces.
 - **An `impl` is always `impl Trait for Type`**, and no trait or service can be the type of a parameter. An error is a struct or an enum.
 - **Errors come one step at a time.** While a name is unknown, there are no errors about types, and of a function's missing services and errors
-  it tells only the first. So `AddEffect.All` looks for the others itself.
+  it tells only the first. So `AddEffect.others` looks for the other calls itself, and only in a function that the
+  compiler has told of. Blood's own code compiles, so `Effects.missing` must find nothing there: it does for 1 of 29,600 functions.
 - **`blood new` replaces no files** and refuses instead. A package's name has only ASCII letters, digits, `_` and `.`.
 - **A parameter without `move` or `mut` is only borrowed**, a `str` too: it can't be moved out, and no part of it returned that doesn't copy. One with
   `mut` has to have a value at the end, needs `mut x` in the call, and works for numbers too. `move` in the call is optional.
