@@ -196,14 +196,21 @@ class ChangeSignature : ChangeSignatureHandler {
     }
 }
 
+/** The IDE puts all usages into a set, and theirs would have the same hash in one file. */
+private open class PlacedUsage(element: PsiElement) : UsageInfo(element) {
+    private val start = element.textRange.startOffset
+    override fun equals(other: Any?): Boolean = super.equals(other)
+    override fun hashCode(): Int = start
+}
+
 /** A mention of a function: [isMethod] is for the `f` of `a.f(..)`. */
-private class CallUsage(mention: ReferenceElement, val isMethod: Boolean) : UsageInfo(mention)
+private class CallUsage(mention: ReferenceElement, val isMethod: Boolean) : PlacedUsage(mention)
 
 /** A function with that signature. */
-private class SignatureUsage(function: NamedElement) : UsageInfo(function)
+private class SignatureUsage(function: NamedElement) : PlacedUsage(function)
 
 /** A mention of the parameter with the index [parameter] in [function]. */
-private class ParameterUsage(mention: PsiElement, val function: NamedElement, val parameter: Int) : UsageInfo(mention)
+private class ParameterUsage(mention: PsiElement, val function: NamedElement, val parameter: Int) : PlacedUsage(mention)
 
 internal class ChangeSignatureProcessor(project: Project, private val function: NamedElement, private val parameters: List<NewParameter>) : BaseRefactoringProcessor(project) {
     private val before = Types.parameters(function)

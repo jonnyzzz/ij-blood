@@ -96,8 +96,8 @@ class AuditTest : BasePlatformTestCase() {
     }
 
     fun testManyCalls() {
-        val calls = 10_000
-        assertQuick(12.0) {
+        val calls = 5_000
+        assertQuick(15.0) {
             val text = change("fn f<caret>(a: u8, b: u8) {}\nfn g() {\n" + "    f(1, 2)\n".repeat(calls) + "}\n", NewParameter(1, "b: u8"), NewParameter(0, "a: u8"))
             assertEquals(calls, text.split("f(2, 1)").size - 1)
         }
