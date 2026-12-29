@@ -21,16 +21,21 @@ import com.intellij.execution.filters.OpenFileHyperlinkInfo
 import com.intellij.execution.lineMarker.ExecutorAction
 import com.intellij.execution.lineMarker.RunLineMarkerContributor
 import com.intellij.execution.process.ColoredProcessHandler
+import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessHandler
+import com.intellij.execution.process.ProcessListener
 import com.intellij.execution.process.ProcessTerminatedListener
 import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.icons.AllIcons
 import com.intellij.ide.trustedProjects.TrustedProjects
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.options.SettingsEditor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Ref
 import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import com.intellij.ui.components.JBTextField
@@ -40,6 +45,7 @@ import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodIcons
 import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
+import com.jonnyzzz.blood.tool.Checks
 import com.jonnyzzz.blood.tool.Toolchain
 import com.jonnyzzz.blood.tool.offsetAt
 import java.nio.file.InvalidPathException
@@ -92,7 +98,16 @@ class SourceRunConfiguration(project: Project, factory: ConfigurationFactory) : 
 
     val workingFolder: String get() = folder.ifBlank { project.basePath.orEmpty() }
 
-    fun start(): ProcessHandler = ColoredProcessHandler(line()).also { ProcessTerminatedListener.attach(it) }
+    fun start(): ProcessHandler = ColoredProcessHandler(line()).also { handler ->
+        ProcessTerminatedListener.attach(handler)
+        // These decide whether the code can be checked at all
+        if (words().getOrNull(1).let { it == "pkg" || it == "toolchain" }) handler.addProcessListener(object : ProcessListener {
+            override fun processTerminated(event: ProcessEvent) {
+                LocalFileSystem.getInstance().refreshAndFindFileByPath(workingFolder)?.let { VfsUtil.markDirtyAndRefresh(true, true, true, it) }
+                ApplicationManager.getApplication().invokeLater { if (!project.isDisposed) project.service<Checks>().settingsChanged() }
+            }
+        })
+    }
 
     override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState {
         val words = words()
@@ -144,6 +159,7 @@ class SourceRunProducer : LazyRunConfigurationProducer<SourceRunConfiguration>()
 
 class SourceRunMarkers : RunLineMarkerContributor() {
     override fun getInfo(element: PsiElement): Info? {
+        Launcher.ofPackage(element).takeIf { it.isNotEmpty() }?.let { actions -> return Info(AllIcons.RunConfigurations.TestState.Run, actions.toTypedArray()) { "Run blood for this package" } }
         val command = Commands.at(element) ?: return null
         val item = element.parent as NamedElement
         val icon = when (item.kind) {

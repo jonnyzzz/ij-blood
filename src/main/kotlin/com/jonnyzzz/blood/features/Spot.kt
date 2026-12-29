@@ -125,6 +125,15 @@ internal class Spot(val sort: Sort, val clauses: List<String> = emptyList(), val
             return Spot(if (isStart && !isInBrackets) Sort.DECLARATION else Sort.ANY)
         }
 
+        /** Whether [leaf] is the start of a word that may stand there, such as `ne` for `needs` or `stru` for `struct`. */
+        fun isUnfinished(leaf: PsiElement): Boolean {
+            val word = leaf.text
+            if (leaf.elementType !== BloodTokens.IDENTIFIER || !word.all { it in 'a'..'z' }) return false
+            val spot = at(leaf)
+            val words = if (spot.sort == Sort.CLAUSE) spot.clauses + (if (spot.isNewLine) SourceCompletion.DECLARING else emptyList()) else if (spot.sort == Sort.DECLARATION) SourceCompletion.DECLARING else emptyList()
+            return words.any { it.startsWith(word) }
+        }
+
         private fun code(before: PsiElement?, isNewLine: Boolean): Spot {
             val type = before.elementType
             val part = when {

@@ -41,7 +41,9 @@ import com.jonnyzzz.blood.psi.targets
 class SourceCompletion : CompletionContributor() {
     override fun fillCompletionVariants(parameters: CompletionParameters, result: CompletionResultSet) {
         val position = parameters.position
-        if (position.containingFile !is BloodFile || position.elementType in SILENT || parameters.originalPosition.elementType === BloodTokens.CHAR) return
+        if (position.containingFile !is BloodFile) return
+        if (PackageCompletion.isPackage(parameters.originalFile.name)) return PackageCompletion.fill(position, parameters.originalFile.name, result)
+        if (position.elementType in SILENT || parameters.originalPosition.elementType === BloodTokens.CHAR) return
         val element = position.parent
         val before = back(element)
 
@@ -287,7 +289,7 @@ class SourceCompletion : CompletionContributor() {
         private val SILENT = setOf(
             BloodTokens.LINE_COMMENT, BloodTokens.DOC_COMMENT, BloodTokens.STRING, BloodTokens.CHAR, BloodTokens.ESCAPE, BloodTokens.NUMBER, BloodTokens.STRING_START, BloodTokens.STRING_END,
         )
-        private val DECLARING = listOf("pub", "priv", "fn", "struct", "enum", "trait", "impl", "service", "layer", "const", "type", "test", "namespace", "linear", "extern")
+        internal val DECLARING = listOf("pub", "priv", "fn", "struct", "enum", "trait", "impl", "service", "layer", "const", "type", "test", "namespace", "linear", "extern")
         internal val CODE_WORDS = listOf(
             "assert", "break", "catch", "continue", "defer", "else", "fail", "false", "for", "fork", "if", "in", "is", "let", "loop", "match", "move", "mut",
             "provide", "race", "return", "scope", "self", "Self", "true", "try", "view", "while",

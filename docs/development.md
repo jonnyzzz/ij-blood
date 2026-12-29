@@ -27,6 +27,10 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `tool/Check.kt` | Runs `blood check` and shows its errors |
 | `tool/Lint.kt` | The warnings of `blood lint`, which runs after a check without errors, and their fixes |
 | `tool/EffectFixes.kt` | Fixes for a missing `needs` or `fails`, from the text of the compiler's errors |
+| `tool/CodeFixes.kt` | Fixes for other errors, from the text of the compiler too |
+| `tool/Refusals.kt` | Why `blood` checked nothing, and the banner that says so |
+| `features/TypeHints.kt`, `features/Templates.kt` | Types of variables in gray, and the templates |
+| `features/PackageCompletion.kt`, `run/Launcher.kt` | Completion in `package.blood`, and the commands behind its icon |
 | `tool/UnknownNames.kt` | Which name an error is about, and the fix with the name that the compiler suggests |
 | `features/Spot.kt` | What may stand at the caret, from the tokens in front, so that completion leaves out the rest |
 | `psi/Effects.kt` | The services and errors of a signature and of a body, and an index of how often signatures have each |
@@ -114,6 +118,9 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 - **Errors come one step at a time.** While a name is unknown, there are no errors about types, and of a function's missing services and errors
   it tells only the first. So `AddEffect.others` looks for the other calls itself, and only in a function that the
   compiler has told of. Blood's own code compiles, so `Effects.missing` must find nothing there: it does for 1 of 29,600 functions.
+- **A mistake in `package.blood` stops everything.** `blood check --json` then has no `diagnostics`, but `"error": "workspace_refused"` and a `message`. A
+  version in `toolchain:` that isn't installed gives no JSON at all, only a line on stderr and the exit code 2.
+- **`blood pkg search --json`** lists Blood's own packages with the access they need, without the network and in a few milliseconds.
 - **`blood new` replaces no files** and refuses instead. A package's name has only ASCII letters, digits, `_` and `.`.
 - **A parameter without `move` or `mut` is only borrowed**, a `str` too: it can't be moved out, and no part of it returned that doesn't copy. One with
   `mut` has to have a value at the end, needs `mut x` in the call, and works for numbers too. `move` in the call is optional.
@@ -148,6 +155,9 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | The parameters shown in a call | `ParameterInfoTest`, `ClosureParameterTypesTest` |
 | The compiler's errors, with a script in place of `blood` | `CheckTest` |
 | Fixes for a missing `needs` or `fails`, with the messages of Blood 0.0.23 | `EffectFixesTest` |
+| Other fixes, with the messages of Blood 0.0.26 | `CodeFixesTest` |
+| Types in gray, templates and unfinished words | `TypingHelpTest` |
+| `package.blood`, and why Blood refuses a package | `PackageFileTest` |
 | Unknown names, with the messages of Blood 0.0.26 | `UnknownNamesTest` |
 | Run icons, links, and reading what `blood` prints | `ToolTest` |
 | The tree of tests, with a script in place of `blood` | `TestTreeTest` |

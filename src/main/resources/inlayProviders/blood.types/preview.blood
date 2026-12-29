@@ -1,0 +1,7 @@
+namespace shop
+
+fn total(lines: Vec<Line>) -> u64 {
+    let first = lines.first()
+    let count = lines.len()
+    count
+}

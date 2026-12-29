@@ -99,13 +99,7 @@ class AddEffect(private val clause: String, private val names: List<String>, pri
     }
 
     /** The call of [callee] that starts at [place]. */
-    private fun call(file: PsiFile, place: PsiElement): TextRange? {
-        val name = plainName(callee!!.substringAfterLast('.'))
-        val at = place.textRange
-        return Expressions.around(file, at).firstOrNull { found ->
-            found.range.startOffset == at.startOffset && found.last.elementType === BloodElements.BLOCK && Types.callee(found.last)?.let { plainName(it.text) } == name
-        }?.range?.takeIf { range -> file.findElementAt(range.endOffset).elementType !== BloodTokens.QUESTION }
-    }
+    private fun call(file: PsiFile, place: PsiElement): TextRange? = call(file, place, callee!!)
 
     /** Where to put the names, and with what around them. */
     private fun insert(function: NamedElement): Pair<Int, String>? {
@@ -156,6 +150,23 @@ class AddEffect(private val clause: String, private val names: List<String>, pri
                 }
             }
         }
+
+        private fun call(file: PsiFile, place: PsiElement, callee: String): TextRange? {
+            val name = plainName(callee.substringAfterLast('.'))
+            val at = place.textRange
+            return Expressions.around(file, at).firstOrNull { found ->
+                found.range.startOffset == at.startOffset && found.last.elementType === BloodElements.BLOCK && Types.callee(found.last)?.let { plainName(it.text) } == name
+            }?.range?.takeIf { range -> file.findElementAt(range.endOffset).elementType !== BloodTokens.QUESTION }
+        }
+
+        /** The errors that this [message] says aren't handled, and the call that raises them if it has no `?`. */
+        internal fun raised(message: String): Pair<String?, List<String>>? {
+            FAILS.matchEntire(message)?.let { return null to listOf(it.groupValues[1]) }
+            return CALL.matchEntire(message)?.let { call -> call.groupValues[1] to NAMES.findAll(call.groupValues[2]).map { it.groupValues[1] }.toList() }
+        }
+
+        /** Where the `?` for the [callee] at [offset] goes. */
+        internal fun unpassed(file: PsiFile, offset: Int, callee: String): Int? = file.findElementAt(offset)?.let { call(file, it, callee)?.endOffset }
 
         /** What mends the error with this [message] of the compiler. */
         fun of(message: String, file: PsiFile, offset: () -> Int?): AddEffect? {

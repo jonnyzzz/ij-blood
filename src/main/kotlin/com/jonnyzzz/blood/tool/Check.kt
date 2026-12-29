@@ -41,10 +41,15 @@ import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.elementType
+import com.intellij.ui.EditorNotifications
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodFileType
 import com.jonnyzzz.blood.BloodLexer
 import com.jonnyzzz.blood.BloodTokens
+import com.jonnyzzz.blood.features.Catalog
+import com.jonnyzzz.blood.features.PackageCompletion
+import com.jonnyzzz.blood.features.Spot
+import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -180,6 +185,16 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         }
     }
 
+    /** Why `blood` checked nothing the last time, or `null`. */
+    @Volatile var refusal: Refusal? = null
+        private set
+
+    private fun refused(now: Refusal?) {
+        if (refusal == now) return
+        refusal = now
+        EditorNotifications.getInstance(project).updateAllNotifications()
+    }
+
     fun problems(file: VirtualFile): List<Problem> = problems[file].orEmpty()
     fun warnings(file: VirtualFile): List<Warning> = warnings[file].orEmpty()
 
@@ -202,6 +217,7 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         isTooSlow = false
         slowInCopy = 0
         lintTime = 0
+        if (!canCheck()) refused(null)
         val files = FileEditorManager.getInstance(project).openFiles.filter { it.fileType === BloodFileType }
         if (!BloodSettings.instance.state.isLinted) warnings.keys.toList().forEach(::forgetWarnings)
         if (BloodSettings.instance.state.isCheckedOnSave) {
@@ -244,7 +260,11 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
     /** Says whether there is something new to show. */
     private suspend fun check(file: VirtualFile, isTyped: Boolean): Boolean {
         val request = (if (isTyped) constrainedReadAction(ReadConstraint.withDocumentsCommitted(project)) { prepare(file, true) } else readAction { prepare(file, false) }) ?: return false
-        val command = Toolchain.find() ?: return false
+        val command = Toolchain.find()
+        if (command == null) {
+            refused(Refusal.NO_BLOOD)
+            return false
+        }
         val start = System.nanoTime()
         val folder: Path
         val output = try {
@@ -267,7 +287,11 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
             logger<Checks>().warn("blood check took over ${TIMEOUT / 1000} s, so it won't run again until the project is reopened")
             return false
         }
-        val all = Diagnostic.parse(output.stdout)
+        val refusal = Refusal.of(output)
+        refused(refusal)
+        // The path is that of the copy, if there is one
+        val told = refusal?.path?.let { path -> Diagnostic(refusal.message, folder.resolve(path).normalize().let { if (it.startsWith(folder)) folder.relativize(it).joinToString("/") else it.fileName.toString() }, refusal.line, refusal.column) }
+        val all = Diagnostic.parse(output.stdout) + listOfNotNull(told)
         val found = all.filter { it.path in request.places }.take(MAX_SHOWN)
         val isNew = readAction {
             // For another text, the places would be wrong. It has a check of its own
@@ -368,18 +392,31 @@ class CompilerErrors : Annotator {
         for (problem in element.project.service<Checks>().problems(file)) {
             val place = problem.place
             if (!place.isValid || place.startOffset == place.endOffset || place.endOffset > element.textLength) continue
+            if (problem.message.startsWith("syntax_error") && isTyped(element, place.startOffset)) continue
             val fix = AddEffect.of(problem.message, element) { place.takeIf { it.isValid }?.startOffset }
             for (other in fix?.let { AddEffect.others(it, element) }.orEmpty()) if (told.add(other.message)) holder.newAnnotation(HighlightSeverity.ERROR, other.message).range(other.range).withFix(other.fix).create()
             val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(fix?.range(element) ?: UnknownNames.range(problem.message, element, place.startOffset) ?: named(element, place) ?: place.textRange)
             fix?.let(shown::withFix)
+            for (other in CodeFixes.of(problem.message) { place.takeIf { it.isValid }?.startOffset }) if (other.isAvailable(element.project, null, element)) shown.withFix(other)
             for (name in UnknownNames.suggested(problem.message)) shown.withFix(UseName(problem.message, name) { place.takeIf { it.isValid }?.startOffset })
             shown.create()
         }
     }
 
-    /** For an error of a whole function, the compiler tells the start of the comment above it. The name says more. */
+    /** Whether someone is right behind the first letters of a word there. That is no error yet, and red would only distract. */
+    private fun isTyped(file: BloodFile, offset: Int): Boolean {
+        val leaf = file.findElementAt(offset) ?: return false
+        val editor = FileEditorManager.getInstance(file.project).selectedTextEditor?.takeIf { it.document === file.viewProvider.document } ?: return false
+        return editor.caretModel.offset == leaf.textRange.endOffset && Spot.isUnfinished(leaf)
+    }
+
+    /** For an error of a whole function, the compiler tells its start, or that of the comment above it. The name says more. So it does behind a dot. */
     private fun named(file: PsiFile, place: RangeMarker): TextRange? {
-        val comment = file.findElementAt(place.startOffset)?.takeIf { it.elementType === BloodTokens.DOC_COMMENT } ?: return null
+        val leaf = file.findElementAt(place.startOffset) ?: return null
+        if (leaf.elementType === BloodTokens.DOT) return PsiTreeUtil.nextLeaf(leaf)?.takeIf { it.elementType === BloodTokens.IDENTIFIER }?.let { leaf.textRange.union(it.textRange) }
+        val function = leaf.parent as? NamedElement
+        if (leaf.elementType === BloodTokens.KEYWORD && function?.kind == Kind.FUNCTION && function.textRange.startOffset == leaf.textRange.startOffset) return function.nameIdentifier?.textRange
+        val comment = leaf.takeIf { it.elementType === BloodTokens.DOC_COMMENT } ?: return null
         val declaration = generateSequence<PsiElement>(comment) { it.nextSibling }.firstOrNull { it !is PsiWhiteSpace && it !is PsiComment } ?: return null
         return ((declaration as? NamedElement) ?: comment.parent as? NamedElement)?.nameIdentifier?.textRange
     }
@@ -388,6 +425,7 @@ class CompilerErrors : Annotator {
 class CheckOnOpen(private val project: Project) : FileEditorManagerListener {
     override fun fileOpened(source: FileEditorManager, file: VirtualFile) {
         project.service<Checks>().request(file)
+        if (PackageCompletion.isPackage(file.name) && TrustedProjects.isProjectTrusted(project)) ApplicationManager.getApplication().executeOnPooledThread { Catalog.instance.load(file) }
     }
 
     override fun fileClosed(source: FileEditorManager, file: VirtualFile) {
