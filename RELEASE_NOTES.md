@@ -1,8 +1,17 @@
-# 1.152
+# 1.151
 
-Fixes for common errors, types in gray, templates, and help with `package.blood`.
+Typing Blood: completion that fits the place, fixes for common errors, types in gray, templates, and help with `package.blood`.
 
 ## New
+- **Completion offers only what Blood takes at that place.** There are only services in `needs { }`, only errors in `fails { }`, only traits behind `impl`,
+  only types behind a `:`, and no `else` where none can stand. Before, most places had the same list of all names and keywords.
+- **The likely ones come first** in `needs` and `fails`: what the function's code uses, then what most signatures in the project and the library have.
+- **`needs`, `fails` and the other clauses** are offered behind the parameters or the result, in the order that Blood wants, and come with their braces.
+- **The arms of a `match`** that are still missing are offered with their fields, such as `.Some { value } => `.
+- **`needs` and `fails` have a color of their own**, in light and dark. You can change it in the color settings.
+- **All that `needs` and `fails` lack is underlined at once**, each at its own line and with a fix for only that. The compiler tells only of the
+  first one.
+- **Change to a name that exists**, if the compiler suggests one for an unknown name.
 - **Fixes for more errors**, each for only that one: add the missing arms of a `match` or a missing field, convert a number with `.to_u64()` and the
   like, take a parameter by `move` or add `.clone()`, and handle an error with `try` and `catch`.
 - **The types of variables in gray**, such as `let count: u64 = lines.len()`, where the code doesn't say them. **Settings | Editor | Inlay Hints** turns
@@ -15,26 +24,9 @@ Fixes for common errors, types in gray, templates, and help with `package.blood`
   isn't locked, or a version of Blood that isn't installed. Before, the errors just went away.
 
 ## Fixed
-- A word such as `ne`, which becomes `needs`, isn't underlined while you type it.
-
-# 1.151
-
-Typing Blood: completion that fits the place, colors for `needs` and `fails`, and more fixes.
-
-## New
-- **Completion offers only what Blood takes at that place.** There are only services in `needs { }`, only errors in `fails { }`, only traits behind `impl`,
-  only types behind a `:`, and no `else` where none can stand. Before, most places had the same list of all names and keywords.
-- **The likely ones come first** in `needs` and `fails`: what the function's code uses, then what most signatures in the project and the library have.
-- **`needs`, `fails` and the other clauses** are offered behind the parameters or the result, in the order that Blood wants, and come with their braces.
-- **The arms of a `match`** that are still missing are offered with their fields, such as `.Some { value } => `.
-- **`needs` and `fails` have a color of their own**, in light and dark. You can change it in the color settings.
-- **All that `needs` and `fails` lack is underlined at once**, each at its own line and with a fix for only that. The compiler tells only of the
-  first one.
-- **Change to a name that exists**, if the compiler suggests one for an unknown name.
-
-## Fixed
 - Errors about an unknown name, field or function underline that name, and not the `std` or the variable in front of it.
 - `std.Log` had a wrong path in lists, `std.log.std.Log`.
+- A word such as `ne`, which becomes `needs`, isn't underlined while you type it.
 
 # 1.150
 
