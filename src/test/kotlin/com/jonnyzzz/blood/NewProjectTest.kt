@@ -1,7 +1,12 @@
 package com.jonnyzzz.blood
 
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.openapi.util.io.FileUtil
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.jonnyzzz.blood.features.NewProject
 import com.jonnyzzz.blood.tool.BloodSettings
@@ -53,6 +58,22 @@ class NewProjectTest : BasePlatformTestCase() {
         assertTrue(Files.exists(target.resolve("src/x.blood")))
         assertNull(NewProject.create(folder.resolve("ws/deep"), NewProject.Sort.WORKSPACE))
         assertEquals("new . --workspace\n", Files.readString(folder.resolve("ws/deep/package.blood")))
+    }
+
+    /** An editor that opens under the lock for writing leaves the IDE locked, with all processors busy. */
+    fun testFileOpensWithoutLock() {
+        if (SystemInfo.isWindows) return
+        stub("echo x > main.blood")
+        val locked = ArrayList<Boolean>()
+        project.messageBus.connect(testRootDisposable).subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, object : FileEditorManagerListener {
+            override fun fileOpened(source: FileEditorManager, file: VirtualFile) {
+                if (file.name == "main.blood") locked.add(ApplicationManager.getApplication().isWriteAccessAllowed)
+            }
+        })
+        NewProject.fill(project, folder.resolve("app"), NewProject.Sort.PROGRAM)
+        PlatformTestUtil.waitWithEventsDispatching("The file didn't open", { locked.isNotEmpty() }, 20)
+        assertEquals(listOf(false), locked)
+        FileEditorManager.getInstance(project).run { openFiles.forEach(::closeFile) }
     }
 
     fun testProblems() {

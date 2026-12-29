@@ -12,13 +12,18 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.application.ApplicationInfo
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.application.runWriteAction
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.module.Module
+import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ex.ProjectManagerEx
+import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.ValidationInfo
@@ -95,7 +100,18 @@ internal object NewProject {
     fun fill(project: Project, folder: Path, sort: Sort) {
         val problem = createWithProgress(folder, sort)
         if (problem != null) return NotificationGroupManager.getInstance().getNotificationGroup("Blood").createNotification("No Blood project was created", problem, NotificationType.ERROR).notify(project)
-        LocalFileSystem.getInstance().refreshAndFindFileByNioFile(folder)?.refresh(true, true) { open(project, folder, sort) }
+        LocalFileSystem.getInstance().refreshAndFindFileByNioFile(folder)?.refresh(true, true) {
+            // Here the IDE still holds the lock for writing. An editor that opens now leaves it locked forever, with all processors busy
+            ApplicationManager.getApplication().invokeLater({ open(project, folder, sort) }, ModalityState.nonModal(), project.disposed)
+        }
+    }
+
+    /** Without a module, no file belongs to the project, and nothing looks at it. Only IntelliJ IDEA leaves that to the wizard. */
+    fun addModule(project: Project, folder: Path) {
+        if (ModuleManager.getInstance(project).modules.isNotEmpty()) return
+        val root = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(Files.createDirectories(folder)) ?: return
+        val module = runWriteAction { ModuleManager.getInstance(project).newModule(folder.resolve(".idea").resolve("${folder.name}.iml"), "EMPTY_MODULE") }
+        ModuleRootModificationUtil.addContentRoot(module, root)
     }
 
     fun open(project: Project, folder: Path, sort: Sort) {
@@ -127,7 +143,10 @@ class BloodProjectWizard : LanguageGeneratorNewProjectWizard {
             if (Toolchain.find() == null) builder.row { comment(NewProject.NO_BLOOD) }
         }
 
-        override fun setupProject(project: Project) = NewProject.fill(project, context.projectDirectory, sort)
+        override fun setupProject(project: Project) {
+            NewProject.addModule(project, context.projectDirectory)
+            NewProject.fill(project, context.projectDirectory, sort)
+        }
     }
 }
 

@@ -123,7 +123,9 @@ internal object Calls {
             val place = reference.element
             if (seen.add(place)) found.getOrPut(owner(place) ?: continue) { ArrayList() }.add(place)
         }
-        return found
+        // The search has no order
+        found.values.forEach { places -> places.sortBy { it.textRange.startOffset } }
+        return found.entries.sortedWith(compareBy({ it.key.path }, { it.key.containingFile.name }, { it.key.textRange.startOffset })).associate { it.key to it.value }
     }
 
     /** The functions whose names are in the code of [function], with or without a call, as in `each(xs, print)`. */
