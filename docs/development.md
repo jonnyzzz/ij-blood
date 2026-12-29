@@ -192,6 +192,8 @@ The window comes to the front once, for the list of completion. It leaves out Je
   `build.yml`, and the README's table.
 - **Blood's commit** is `BLOOD_COMMIT` in `blood.yml`. The examples in `src/test/testData/blood` are from the same one.
 - **Checksums:** the README says how to add them. Android Studio is listed for Linux, as in CI, and for macOS on ARM.
+- **The IDE to build with** is in two places in `build.gradle.kts` that must agree: `intellijIdea(..)`, and its build number `platformBuild` for the
+  test framework and the Java compiler. Without that number, Gradle once chose another build of them on its own, and the checksums refused it.
 - **A new dependency on a part of the IDE**, such as `bundledPlugin`, adds checksums for hundreds of its modules. Check that no old one changed.
 - **The build writes `ivy-*.xml` files itself**, in the order of the files on the disk. The one of the test runner differed between macOS and the
   Linux of CI, so it is trusted without a checksum. The jars that it lists do have checksums.

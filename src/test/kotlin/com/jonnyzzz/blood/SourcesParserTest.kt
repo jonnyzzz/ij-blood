@@ -27,7 +27,7 @@ class SourcesParserTest : BasePlatformTestCase() {
                 val start = System.nanoTime()
                 val tree = ApplicationManager.getApplication().runReadAction(Computable { parse(text) })
                 times[file] = (System.nanoTime() - start) / 1_000_000
-                problem(tree, text, file.name == "package.blood" || file.name == "workspace.blood")?.let { "$file: $it" }
+                problem(tree, text, file.name == "package.blood" || file.name == "workspace.blood" || file.parent.name == "migrations")?.let { "$file: $it" }
             }.filter { it != null }.toList()
         }).get()
         pool.shutdown()

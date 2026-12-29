@@ -10,6 +10,10 @@ group = "com.jonnyzzz.blood"
 // The release workflow sets it: ./gradlew buildPlugin -PpluginVersion=1.1
 version = providers.gradleProperty("pluginVersion").getOrElse("1.0-dev")
 
+// The build of IntelliJ IDEA 2026.2.3, for the libraries that come apart from it. Without a version, Gradle looks for the one that is
+// closest, and may find another one later, which the checksums then refuse.
+val platformBuild = "262.10968.63"
+
 dependencies {
     intellijPlatform {
         // The platform build of the stable Android Studio (262.10968)
@@ -20,7 +24,8 @@ dependencies {
         // The tree of tests. It is part of each IDE, and optional in plugin.xml
         bundledPlugin("intellij.testRunner.plugin")
         jetbrainsRuntime()
-        testFramework(TestFrameworkType.Platform)
+        testFramework(TestFrameworkType.Platform, platformBuild)
+        javaCompiler(platformBuild)
         // Without a version, each build asks Maven Central for the newest one, and fails when that refuses GitHub's runners
         pluginVerifier("1.411")
     }
