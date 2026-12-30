@@ -98,7 +98,10 @@ class ImplementTrait : IntentionAction {
             // An `impl` without functions isn't in the index
             val near = type.containingFile.children.filter { it is ImplElement && implementedType(it)?.substringAfterLast('.') == type.name }
             val far = DeclarationIndex.implementedFor(type.path, type.project).mapNotNull { it.element(type.manager)?.let(Implementations::holder) }
-            val has = (near + far).distinct().mapNotNull(::implementedTraitMention).flatMap(::targets).mapTo(HashSet()) { it.path }
+            // `@derive(Eq)` makes an `impl` too
+            val derived = type.children.filter { it.elementType === BloodElements.ATTRIBUTE && it.text.removePrefix("@").trimStart().startsWith("derive") }
+                .flatMap { PsiTreeUtil.findChildrenOfType(it, ReferenceElement::class.java) }
+            val has = ((near + far).distinct().mapNotNull(::implementedTraitMention) + derived).flatMap(::targets).mapTo(HashSet()) { it.path }
             return DeclarationIndex.traits(type.project).filter { Paths.join(it.declaration.container, it.declaration.name) !in has }.sortedWith(
                 compareBy({ !index.isInContent(it.file) }, { it.file != file }, { it.declaration.container != namespace }, { it.declaration.container }, { if (it.file == file) it.declaration.offset else 0 }, { it.declaration.name }),
             )

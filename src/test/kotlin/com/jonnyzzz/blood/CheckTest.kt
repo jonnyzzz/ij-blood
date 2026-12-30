@@ -200,6 +200,25 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         waitFor(listOf("{: type_mismatch: expected `u64`, found `()`"))
     }
 
+    /** Reading what the parameters are takes longer than a pause between two words. The error comes in the end, or at once elsewhere. */
+    fun testMissingArgument() {
+        if (SystemInfo.isWindows) return
+        BloodSettings.instance.state.isCheckedWhileTyping = true
+        stub("""printf '%s' '{"diagnostics":["[check] rejected argument_arity_mismatch: expected 2 arguments, got 1 (p.g) at sub/b.blood:4:5"]}'; exit 1""")
+        val file = myFixture.addFileToProject("sub/b.blood", "namespace p\nfn two(a: u8, b: u8) {}\nfn g() {\n    two()\n}\n")
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        caret("    two(")
+        myFixture.type("1, ")
+        PlatformTestUtil.waitWithEventsDispatching("No check", { project.service<Checks>().problems(myFixture.file.virtualFile).isNotEmpty() }, 20)
+        val end = System.nanoTime() + 2_500_000_000
+        while (System.nanoTime() < end) {
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+            assertEmpty(shown())
+            Thread.sleep(20)
+        }
+        waitFor(listOf("two: argument_arity_mismatch: expected 2 arguments, got 1"))
+    }
+
     /** The compiler tells the word `match`, and the arms are what is unfinished. */
     fun testArmsThatAreBeingWritten() {
         if (SystemInfo.isWindows) return

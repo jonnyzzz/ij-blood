@@ -222,6 +222,13 @@ unless its script has the line `# Shows errors`. It also rejects one with an err
 The IDE closes hints and lists when its window loses the focus, so a script with those takes it with `focus`, and `active` checks that. Record only while
 nobody uses the computer: what someone types goes into the recording.
 
+If the computer is in use, record in a macOS VM of [Tart](https://tart.run), with a display such as `1600x1000pt`, which is one with 2x. Three things
+to know:
+
+- A folder shared with `--dir` gave empty files when the IDE was copied from it. Copy with `tar` over SSH, and compare checksums.
+- The IDE asks for its user agreement in a new system, and waits. Only who uses the IDE can accept that.
+- `tart exec` starts programs in the session with the screen.
+
 `docs/screenshots/tool/make.py` makes all of them in one go, in an installed IntelliJ IDEA on macOS with settings of its own, from what
 `docs/screenshots/tool/script.txt` says and with the code in `docs/screenshots/demo`:
 

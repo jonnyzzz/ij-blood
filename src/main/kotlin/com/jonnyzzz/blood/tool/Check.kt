@@ -192,10 +192,11 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         edit = file to System.nanoTime()
         calm?.cancel()
         calm = scope.launch(Dispatchers.Default) {
-            // Who picks something from the list of completion is still writing
+            // Who picks something from the list of completion is still writing, and who reads what an argument has to be, for a while
+            var turns = 0
             do {
                 delay(CALM - 200)
-                val isChoosing = withContext(Dispatchers.EDT) { !project.isDisposed && LookupManager.getInstance(project).activeLookup != null }
+                val isChoosing = withContext(Dispatchers.EDT) { !project.isDisposed && (LookupManager.getInstance(project).activeLookup != null || turns++ < MAX_TURNS && isAtMissingArgument(file)) }
                 if (isChoosing) edit = file to System.nanoTime()
             } while (isChoosing)
             delay(250)
@@ -205,6 +206,16 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
                 refresh(file)
             }
         }
+    }
+
+    /** Whether the caret is where the last argument of a call is still missing: `f(|)` or `f(a, |)`. */
+    private fun isAtMissingArgument(file: VirtualFile): Boolean {
+        val editor = FileEditorManager.getInstance(project).selectedTextEditor?.takeIf { it.virtualFile == file } ?: return false
+        val text = editor.document.immutableCharSequence
+        val caret = editor.caretModel.offset
+        val before = (caret - 1 downTo maxOf(0, caret - MAX_HEAD)).firstOrNull { !text[it].isWhitespace() } ?: return false
+        val after = (caret until minOf(text.length, caret + MAX_HEAD)).firstOrNull { !text[it].isWhitespace() } ?: return false
+        return text[before] in "(," && text[after] == ')'
     }
 
     /**
@@ -439,7 +450,10 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         /** Milliseconds without typing before the line with the caret shows its errors. */
         const val CALM = 1_500L
 
-        /** Elements between `match` and its arms. */
+        /** How many times longer the errors wait for a missing argument. */
+        const val MAX_TURNS = 3
+
+        /** Elements between `match` and its arms, and spaces around a missing argument. */
         const val MAX_HEAD = 200
 
         /** Nanoseconds. Errors that come later than this are no help while typing, and such checks take gigabytes of memory. */

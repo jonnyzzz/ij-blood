@@ -37,6 +37,13 @@ class ImplementTraitTest : BasePlatformTestCase() {
         assertTrue(myFixture.file.text, myFixture.file.text.startsWith("namespace a\nenum P { A }\n\nimpl b.Far for P {\n    fn far(p: Self) {\n"))
     }
 
+    /** `@derive` implements a trait as well, also one with a path. */
+    fun testDerived() {
+        myFixture.addFileToProject("b.blood", "namespace a.b\npub trait Far {}\npub trait Other {}\n")
+        myFixture.configureByText("a.blood", "namespace a\ntrait Near {}\n\n/// Doc.\n@derive(Near, b.Far)\nstruct <caret>P { x: u8 }\n")
+        assertEquals(listOf("Other"), offered())
+    }
+
     fun testWithoutBraces() {
         for (code in listOf("struct <caret>Id(u64)\n", "struct I<caret>d(u64)\nstruct Q {}\n")) {
             myFixture.configureByText("a.blood", code)
