@@ -171,6 +171,8 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | Run icons, links, and reading what `blood` prints | `ToolTest` |
 | The tree of tests, with a script in place of `blood` | `TestTreeTest` |
 
+Run one Gradle test task at a time. Two of them share the sandbox and its indexes, and fail with "Cannot create child file" or an `EOFException`.
+
 After a change to the lexer, the parser, the index or resolving, also run what the **Blood sources** workflow runs:
 
 ```shell

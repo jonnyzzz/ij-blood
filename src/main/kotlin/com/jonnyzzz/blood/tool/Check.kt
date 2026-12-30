@@ -2,6 +2,7 @@ package com.jonnyzzz.blood.tool
 
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
+import com.intellij.codeInsight.lookup.LookupManager
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.codeInsight.highlighting.HighlightErrorFilter
 import com.intellij.execution.ExecutionException
@@ -191,8 +192,15 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         edit = file to System.nanoTime()
         calm?.cancel()
         calm = scope.launch(Dispatchers.Default) {
-            delay(CALM + 50)
+            // Who picks something from the list of completion is still writing
+            do {
+                delay(CALM - 200)
+                val isChoosing = withContext(Dispatchers.EDT) { !project.isDisposed && LookupManager.getInstance(project).activeLookup != null }
+                if (isChoosing) edit = file to System.nanoTime()
+            } while (isChoosing)
+            delay(250)
             if (hasHidden) withContext(Dispatchers.EDT) {
+                if (project.isDisposed) return@withContext
                 hasHidden = false
                 refresh(file)
             }
@@ -215,7 +223,8 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         val line = document.getLineNumber(caret)
         var end = range.endOffset
         val leaf = source.findElementAt(range.startOffset)
-        if (leaf.elementType === BloodTokens.LBRACE && leaf?.nextSibling.let { it is PsiWhiteSpace && it.nextSibling.elementType === BloodTokens.RBRACE }) end = maxOf(end, leaf!!.parent.textRange.endOffset)
+        // The value of a body is told at its `{`, and may be what someone writes
+        if (leaf.elementType === BloodTokens.LBRACE) end = maxOf(end, leaf!!.parent.textRange.endOffset)
         // `match` has no value while its arms have none
         if (leaf.elementType === BloodTokens.KEYWORD && leaf?.text == "match") generateSequence(leaf) { it.nextSibling }.take(MAX_HEAD).firstOrNull { it.elementType === BloodElements.BLOCK && it.firstChild.elementType === BloodTokens.LBRACE }
             ?.let { end = maxOf(end, it.textRange.endOffset) }

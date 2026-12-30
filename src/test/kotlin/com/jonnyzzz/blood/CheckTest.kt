@@ -177,6 +177,29 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         waitFor(listOf("{: type_mismatch: expected `u64`, found `()`"))
     }
 
+    /** The body isn't empty any more, but the error is of the time when it was, and the list is open for longer than a pause lasts. */
+    fun testChoosingInBody() {
+        if (SystemInfo.isWindows) return
+        BloodSettings.instance.state.isCheckedWhileTyping = true
+        stub("""printf '%s' '{"diagnostics":["[check] rejected type_mismatch: expected `u64`, found `()` (p.g) at sub/b.blood:4:14"]}'; exit 1""")
+        val file = myFixture.addFileToProject("sub/b.blood", "namespace p\nfn one() -> u64 { 1 }\nfn once() -> u64 { 2 }\nfn g() ->u64 {\n    \n}\n")
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        caret("->u64 {\n    ")
+        myFixture.type("on")
+        myFixture.completeBasic()
+        assertTrue(myFixture.lookupElementStrings.orEmpty().size > 1)
+        PlatformTestUtil.waitWithEventsDispatching("No check", { project.service<Checks>().problems(myFixture.file.virtualFile).isNotEmpty() }, 20)
+        val end = System.nanoTime() + 2_500_000_000
+        while (System.nanoTime() < end) {
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+            assertEmpty(shown())
+            Thread.sleep(20)
+        }
+        assertNotNull(myFixture.lookup)
+        com.intellij.codeInsight.lookup.LookupManager.getInstance(project).hideActiveLookup()
+        waitFor(listOf("{: type_mismatch: expected `u64`, found `()`"))
+    }
+
     /** The compiler tells the word `match`, and the arms are what is unfinished. */
     fun testArmsThatAreBeingWritten() {
         if (SystemInfo.isWindows) return
