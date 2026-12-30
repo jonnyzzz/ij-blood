@@ -1,4 +1,5 @@
 # The video for YouTube. The window comes to the front for the list of completion, which needs the focus
+# Shows errors
 size 1280 660 3
 nopath
 open main.blood

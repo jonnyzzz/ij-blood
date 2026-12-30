@@ -1,6 +1,15 @@
 # 1.152
 
-Safer refactorings, and checks that stay out of each other's way.
+From a service to what provides it, tests that Blood took from its cache, and safer refactorings.
+
+## New
+- **Go to what provides a service:** the icon at `needs` and at each service, or **Navigate | Related Symbol** at any usage, lists its layers, the
+  bundles with them, and each `provide` in the project. There may be many, and the nearest come first.
+- **Tests from Blood's cache** have a gray check mark in the gutter instead of a green one: they passed before with the same code, so Blood didn't run
+  them again. The output says how many these were.
+- **Less red while you type:** the line that you write shows its errors after a moment without typing, and an error about a comment or an empty body
+  waits as well. Errors on other lines stay.
+- Go to Implementation finds layers that take all functions from their service.
 
 ## Fixed
 - **Introduce Variable** and **Extract Function** saw no change in a call with type arguments, such as `p.next<u8>(0)`, and Introduce Variable could

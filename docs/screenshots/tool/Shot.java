@@ -335,6 +335,7 @@ public class Shot implements StartupActivity.DumbAware {
                 recorder = new Timer(FRAME, event -> {
                     long now = milliseconds();
                     write(paint(), out.resolve(String.format("frame%07d.png", now)).toFile());
+                    sayRed(now);
                 });
                 recorder.start();
             });
@@ -401,6 +402,25 @@ public class Shot implements StartupActivity.DumbAware {
                 unwritten = file + ": " + problem;
             }
         });
+    }
+
+    private String red = "";
+
+    /** Code that is red while somebody writes it looks bad in a demo, so this says what is, and since when. */
+    private void sayRed(long now) {
+        // No file is open for a moment while the editor changes to another one
+        if (FileEditorManager.getInstance(project).getSelectedTextEditor() == null) return;
+        var found = new StringBuilder();
+        for (var shown : DocumentMarkupModel.forDocument(editor().getDocument(), project, true).getAllHighlighters()) {
+            var info = com.intellij.codeInsight.daemon.impl.HighlightInfo.fromRangeHighlighter(shown);
+            if (info == null || info.getSeverity() != com.intellij.lang.annotation.HighlightSeverity.ERROR || !shown.isValid()) continue;
+            var document = editor().getDocument();
+            String text = document.getText(new com.intellij.openapi.util.TextRange(shown.getStartOffset(), shown.getEndOffset())).replace("\n", "\\n");
+            found.append(" [").append(text, 0, Math.min(40, text.length())).append("] ").append(String.valueOf(info.getDescription()).lines().findFirst().orElse("")).append(';');
+        }
+        if (found.toString().equals(red)) return;
+        red = found.toString();
+        say(String.format("red at %.1f s:%s", now / 1000.0, red.isEmpty() ? " none" : red));
     }
 
     /** The window, and all that is in windows of its own above it, such as the list of completion. */

@@ -34,6 +34,7 @@ import com.jonnyzzz.blood.psi.ImplElement
 import com.jonnyzzz.blood.psi.Implementations
 import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
+import com.jonnyzzz.blood.psi.Providers
 import com.jonnyzzz.blood.psi.title
 import javax.swing.Icon
 
@@ -115,13 +116,14 @@ class SymbolContributor : DeclarationContributor({ it != Kind.NAMESPACE })
 
 class TypeContributor : DeclarationContributor({ it.isType })
 
-/** Go to Implementation, from a trait, a service or one of their functions. The index finds them by the names of the functions. */
+/** Go to Implementation, from a trait, a service or one of their functions. The index finds the `impl`s by the names of the functions. */
 class GoToImplementations : QueryExecutorBase<PsiElement, DefinitionsScopedSearch.SearchParameters>(true) {
     override fun processQuery(parameters: DefinitionsScopedSearch.SearchParameters, consumer: Processor<in PsiElement>) {
         val element = parameters.element as? NamedElement ?: return
         val scope = parameters.scope as? GlobalSearchScope ?: GlobalSearchScope.allScope(element.project)
         val found = when (element.kind) {
-            Kind.TRAIT, Kind.SERVICE -> Implementations.ofContract(element, scope)
+            Kind.TRAIT -> Implementations.ofContract(element, scope)
+            Kind.SERVICE -> Providers.layers(element, scope)
             Kind.FUNCTION -> if (Implementations.holder(element).let { it is NamedElement && it.kind != Kind.LAYER }) Implementations.of(element, scope) else return
             else -> return
         }

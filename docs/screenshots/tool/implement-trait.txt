@@ -23,7 +23,7 @@ wait 1500
 choose
 wait 1500
 choose In a new file
-wait 2000
+wait 1000
 type item.to
 wait 900
 complete

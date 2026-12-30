@@ -18,6 +18,7 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `features/ImplementTrait.kt` | Implement Trait and the missing functions of an `impl`. `Signatures` writes those as another file needs them |
 | `features/ExtractFunction.kt` | Extract Function. `Extraction.of` says what the new function takes and returns, or why it can't be made |
 | `features/ChangeSignature.kt` | Change Signature: the dialog, and what changes in declarations, calls and implementations |
+| `psi/Providers.kt`, `features/GoToProviders.kt` | From a service to its layers, bundles and each `provide`, with an index of these |
 | `features/CallHierarchy.kt` | Callers and callees. Names that are only a guess don't count as callees |
 | `features/NewProject.kt` | New Project, for IntelliJ IDEA, for small IDEs and, as an action, for Android Studio. All of them run `blood new` |
 | `features/`, `Editing.kt` | The IDE's features, registered in `plugin.xml` |
@@ -47,6 +48,8 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 - **Raise `DeclarationIndex.getVersion()` when what it stores changes**, which includes the parser and the order of `Kind`.
 - **No long search in one read action.** The window freezes as soon as something wants to write. `Implementations` asks the index for the name,
   since a search for all mentions of a service froze a big project for 7 seconds.
+- **`ProviderIndex` has the service in front of the name of a layer** in its keys, since hundreds of layers are called `Live`. `Providers` stops at
+  `MAX_SITES`, and reads no more than `MAX_READ`: Blood's own code has 26,000 `provide`s. There, the slowest of 540 services takes 0.16 seconds.
 - **Completion leaves out what Blood doesn't take there**, but never what it does. After a change to `Spot` or to the lists of words, take words
   out of Blood's own code and see whether completion still offers them. That found five places that were too strict.
 - **Lookahead and recursion have limits** (`MAX_AHEAD`, `MAX_DEPTH`). Without them, broken code hangs the editor.
@@ -63,6 +66,8 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
   The name must not have "IntelliJ", "IDEA", "JetBrains" or "Plugin" in it (`PluginNameTest`).
 - **`blood lsp` can't be on for everyone.** It reports errors of unsaved text, and leaves no `.blood` folder. But for Blood's own `pkg/http`, Blood 0.0.20
   took 10 GB of memory and gave no answer within 18 seconds of an edit, and 0.0.23 took as much and gave none in 40 seconds.
+- **The line that is being written shows no errors** until 1.5 seconds after the last change (`Checks.isBeingWritten`), neither the parser's nor the
+  compiler's. A `syntax_error` of the compiler counts only for the exact text that it has read.
 - **Checks while typing run in a copy**, never on the user's files, and only for code that the parser finds complete: for broken syntax, the
   compiler reports nothing else, and all other errors would vanish. Two checks in a row over 3 seconds turn them off until the project is
   opened again. In all of Blood, one takes 4 to 7 seconds and 5 GB of memory. In a package of 30 files, it takes 0.3 seconds.
@@ -83,7 +88,7 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
   the same name, so `blood test "<whole name>" ...` runs exactly these tests. With no names at all, it runs every test.
 - **The times of `--slowest` mislead**, since tests that run in one batch share its time. So the tree shows none.
 - **Runs in one package wait for each other**, and each costs about half a second: 600 small tests took 1.5 s together, and listing them 0.4 s.
-- **Results are cached.** Set `BLOOD_NO_VERDICT_CACHE=1` to measure or to see slow tests again.
+- **Results are cached**, only those of tests that passed. Such a test has `"cached": true` in its `choices`, and `CachedTests` keeps that for the gutter. Set `BLOOD_NO_VERDICT_CACHE=1` to measure or to see slow tests again.
 - **`blood check` and `blood test` read saved files only.** The IDE saves all before it runs something.
 - **In a workspace, errors have paths from the folder of `workspace.blood`**, also if `blood check` runs in a package. But for a package that isn't a
   member, they start at the package. `Checks` accepts both.
@@ -151,6 +156,7 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | Implement Trait, and missing functions | `ImplementTraitTest` |
 | Extract Function and Change Signature | `ExtractFunctionTest`, `ChangeSignatureTest` |
 | Call Hierarchy | `CallHierarchyTest` |
+| What provides a service | `ProvidersTest` |
 | The warnings of `blood lint`, and New Project, with a script in place of `blood` | `LintTest`, `NewProjectTest` |
 | The parameters shown in a call | `ParameterInfoTest`, `ClosureParameterTypesTest` |
 | The compiler's errors, with a script in place of `blood` | `CheckTest` |
@@ -205,6 +211,9 @@ DEMO=<a project> python3 docs/screenshots/tool/make.py "/Applications/IntelliJ I
 - Each run leaves a folder `blood-shot-*` with the log in the temporary folder. Delete it afterwards.
 
 ## Pictures and video
+
+What they may and may not show is in [AGENTS.md](../AGENTS.md#demos). The tool prints each red place in a recording with its time, and rejects the recording,
+unless its script has the line `# Shows errors`. It also rejects one with an error in the IDE's log.
 
 The IDE closes hints and lists when its window loses the focus, so a script with those takes it with `focus`, and `active` checks that. Record only while
 nobody uses the computer: what someone types goes into the recording.

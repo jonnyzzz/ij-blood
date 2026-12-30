@@ -13,7 +13,12 @@ import com.intellij.openapi.util.SystemInfo
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.builders.EmptyModuleFixtureBuilder
 import com.intellij.testFramework.fixtures.CodeInsightFixtureTestCase
+import com.intellij.openapi.components.service
+import com.intellij.psi.util.PsiTreeUtil
+import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
+import com.jonnyzzz.blood.run.CachedTests
+import com.jonnyzzz.blood.run.SourceRunMarkers
 import com.jonnyzzz.blood.run.Commands
 import com.jonnyzzz.blood.run.SourceRunConfiguration
 import com.jonnyzzz.blood.run.SourceRunConfigurationType
@@ -68,6 +73,29 @@ class TestTreeTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() 
     }
 
     private fun asked() = Files.readAllLines(Path.of(folder, "asked"))
+
+    fun testCachedTests() {
+        if (SystemInfo.isWindows) return
+        myFixture.addFileToProject("package.blood", "Package { name: \"c\" }\n")
+        myFixture.configureFromExistingVirtualFile(myFixture.addFileToProject("c.blood", "namespace c\ntest \"old\" { }\ntest \"new\" { }\n").virtualFile)
+        fun cached(name: String, isCached: Boolean) = choice(name, "Complete").dropLast(1) + ""","cached":$isCached}"""
+        fun icons(): List<javax.swing.Icon?> = PsiTreeUtil.findChildrenOfType(myFixture.file, NamedElement::class.java).filter { it.kind == Kind.TEST }.map { SourceRunMarkers().getInfo(PsiTreeUtil.getDeepestFirst(it))?.icon ?: SourceRunMarkers().getInfo(it.nameIdentifier!!)?.icon }
+        val listed = report(choice("c.old", null), choice("c.new", null))
+        run(stub(listed, report(cached("c.old", true), cached("c.new", false)))) { console ->
+            assertEquals("c(old passed, new passed)", tree(root(console)))
+            assertEquals(listOf(true, false), root(console).allTests.filter { it.isLeaf }.map { TestUrls.test(folder, "c." + it.name) in project.service<CachedTests>() })
+        }
+        assertSame(SourceRunMarkers.CACHED, icons()[0])
+        assertNotSame(SourceRunMarkers.CACHED, icons()[1])
+        // It runs again after a change
+        run(stub(listed, report(cached("c.old", false), cached("c.new", true)))) { }
+        assertNotSame(SourceRunMarkers.CACHED, icons()[0])
+        assertSame(SourceRunMarkers.CACHED, icons()[1])
+        // As after the project is opened again
+        val saved = com.intellij.util.xmlb.XmlSerializer.serialize(project.service<CachedTests>().state)
+        val loaded = CachedTests().apply { loadState(com.intellij.util.xmlb.XmlSerializer.deserialize(saved, CachedTests.Saved::class.java)) }
+        assertEquals(listOf(false, true), listOf("c.old", "c.new").map { TestUrls.test(folder, it) in loaded })
+    }
 
     fun testTree() {
         if (SystemInfo.isWindows) return

@@ -49,12 +49,15 @@
         <lineIndentProvider implementation="com.jonnyzzz.blood.SourceIndents"/>
         <fileBasedIndex implementation="com.jonnyzzz.blood.psi.DeclarationIndex"/>
         <fileBasedIndex implementation="com.jonnyzzz.blood.psi.EffectIndex"/>
+        <fileBasedIndex implementation="com.jonnyzzz.blood.psi.ProviderIndex"/>
 
         <lang.psiStructureViewFactory language="Blood" implementationClass="com.jonnyzzz.blood.features.StructureViewFactory"/>
         <breadcrumbsInfoProvider implementation="com.jonnyzzz.blood.features.SourceBreadcrumbs"/>
         <gotoSymbolContributor implementation="com.jonnyzzz.blood.features.SymbolContributor"/>
         <gotoClassContributor implementation="com.jonnyzzz.blood.features.TypeContributor"/>
         <definitionsScopedSearch implementation="com.jonnyzzz.blood.features.GoToImplementations"/>
+        <gotoRelatedProvider implementation="com.jonnyzzz.blood.features.RelatedProviders"/>
+        <codeInsight.lineMarkerProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.ProviderMarkers"/>
         <codeInsight.parameterInfo language="Blood" implementationClass="com.jonnyzzz.blood.features.ParameterInfo"/>
         <lang.findUsagesProvider language="Blood" implementationClass="com.jonnyzzz.blood.features.SourceUsagesProvider"/>
         <lang.namesValidator language="Blood" implementationClass="com.jonnyzzz.blood.features.BloodNamesValidator"/>
@@ -97,6 +100,7 @@
         <runLineMarkerContributor language="Blood" implementationClass="com.jonnyzzz.blood.run.SourceRunMarkers"/>
 
         <annotator language="Blood" implementationClass="com.jonnyzzz.blood.tool.CompilerErrors"/>
+        <highlightErrorFilter implementation="com.jonnyzzz.blood.tool.ParserErrors"/>
         <annotator language="Blood" implementationClass="com.jonnyzzz.blood.tool.LintWarnings"/>
         <additionalLibraryRootsProvider implementation="com.jonnyzzz.blood.tool.LibraryRoots"/>
         <postStartupActivity implementation="com.jonnyzzz.blood.tool.AddLibrary"/>

@@ -22,13 +22,13 @@ wait 500
 complete
 wait 1200
 action EditorChooseLookupItem
-wait 2200
+wait 1300
 type "Ada", 
-wait 1800
+wait 1300
 type lines, 
-wait 1800
+wait 1300
 type .None
-wait 1800
+wait 1300
 action EditorLineEnd
 type ?
 wait 2500

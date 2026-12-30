@@ -130,6 +130,81 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         assertEquals(before, Files.readAllLines(Path.of(myFixture.tempDirPath, "folders")).size)
     }
 
+    private fun caret(before: String) = myFixture.editor.caretModel.moveToOffset(myFixture.editor.document.text.indexOf(before) + before.length)
+
+    /** Red code under the hands of the one who writes it only distracts. */
+    fun testLineThatIsBeingWritten() {
+        if (SystemInfo.isWindows) return
+        BloodSettings.instance.state.isCheckedWhileTyping = true
+        stub("""grep -q 'a half' sub/a.blood && printf '%s' '{"diagnostics":["$mismatch"]}'; exit 1""")
+        open()
+        waitFor(listOf(error))
+        caret("a half\"")
+        myFixture.type(" ")
+        assertEmpty(shown())
+        waitFor(listOf(error))
+        // On another line, it stays
+        caret("namespace p\n")
+        myFixture.type(" ")
+        assertEquals(listOf(error), shown())
+
+        // The same for what the parser finds
+        caret("a half\" \n}\n")
+        myFixture.type("\nfn ")
+        assertEquals(listOf(error), shown())
+        waitFor(listOf(error, " : Name expected"))
+        myFixture.type("g")
+        assertEquals(listOf(error), shown())
+        caret("namespace p\n")
+        assertEquals(listOf(error), shown().filter { "Name expected" !in it })
+    }
+
+    /** As Implement Trait leaves it. */
+    fun testEmptyBody() {
+        if (SystemInfo.isWindows) return
+        BloodSettings.instance.state.isCheckedWhileTyping = true
+        stub("""grep -q '^    $' sub/b.blood && printf '%s' '{"diagnostics":["[check] rejected type_mismatch: expected `u64`, found `()` (p.g) at sub/b.blood:2:14"]}'; exit 1""")
+        val file = myFixture.addFileToProject("sub/b.blood", "namespace p\nfn g() ->u64 {\n\n}\n")
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        caret("{\n")
+        myFixture.type("    ")
+        PlatformTestUtil.waitWithEventsDispatching("No check", { project.service<Checks>().problems(myFixture.file.virtualFile).isNotEmpty() }, 20)
+        assertEmpty(shown())
+        waitFor(listOf("{: type_mismatch: expected `u64`, found `()`"))
+    }
+
+    /** The compiler tells the word `match`, and the arms are what is unfinished. */
+    fun testArmsThatAreBeingWritten() {
+        if (SystemInfo.isWindows) return
+        BloodSettings.instance.state.isCheckedWhileTyping = true
+        stub("""grep -q '{}' sub/b.blood && printf '%s' '{"diagnostics":["[check] rejected type_mismatch: expected `str`, found `()` (p.g) at sub/b.blood:3:5"]}'; exit 1""")
+        val file = myFixture.addFileToProject("sub/b.blood", "namespace p\nfn g(a: Option<u8>) -> str {\n    match a {\n        .None => {}\n        .Some(b) => {}\n    }\n}\n")
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        caret(".None => {}")
+        myFixture.type(" ")
+        PlatformTestUtil.waitWithEventsDispatching("No check", { project.service<Checks>().problems(myFixture.file.virtualFile).isNotEmpty() }, 20)
+        assertEmpty(shown())
+        waitFor(listOf("match: type_mismatch: expected `str`, found `()`"))
+    }
+
+    /** The compiler wants something behind a comment, which comes next. */
+    fun testCommentOfWhatComesNext() {
+        if (SystemInfo.isWindows) return
+        BloodSettings.instance.state.isCheckedWhileTyping = true
+        stub("""tail -n 1 sub/a.blood | grep -q '//' && printf '%s' '{"diagnostics":["[load] rejected syntax_error: doc has no target at sub/a.blood:5:1"]}'; exit 1""")
+        open()
+        myFixture.editor.caretModel.moveToOffset(myFixture.editor.document.textLength)
+        myFixture.type("/// New")
+        PlatformTestUtil.waitWithEventsDispatching("No check", { project.service<Checks>().problems(myFixture.file.virtualFile).isNotEmpty() }, 20)
+        assertEmpty(shown())
+        waitFor(listOf("/// New: syntax_error: doc has no target"))
+        // It was about the text before that
+        myFixture.type("\nfn g")
+        assertEmpty(shown())
+        myFixture.editor.caretModel.moveToOffset(0)
+        assertEmpty(shown().filter { "doc has" in it })
+    }
+
     /** In a workspace, Blood names files from its folder, also if it runs in that of a package. */
     fun testWorkspace() {
         if (SystemInfo.isWindows) return

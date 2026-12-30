@@ -1,4 +1,5 @@
 # The fixes for what a signature lacks: effects.gif
+# Shows errors
 size 900 470 2
 open main.blood
 smart

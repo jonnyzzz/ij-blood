@@ -34,6 +34,8 @@ import com.intellij.openapi.editor.Document
 import com.intellij.openapi.options.SettingsEditor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Ref
+import javax.swing.Icon
+import com.intellij.util.IconUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
@@ -158,12 +160,22 @@ class SourceRunProducer : LazyRunConfigurationProducer<SourceRunConfiguration>()
 }
 
 class SourceRunMarkers : RunLineMarkerContributor() {
+    companion object {
+        /** The icon of a test that passed, in gray. */
+        val CACHED: Icon = IconUtil.desaturate(AllIcons.RunConfigurations.TestState.Green2)
+    }
+
     override fun getInfo(element: PsiElement): Info? {
         Launcher.ofPackage(element).takeIf { it.isNotEmpty() }?.let { actions -> return Info(AllIcons.RunConfigurations.TestState.Run, actions.toTypedArray()) { "Run blood for this package" } }
         val command = Commands.at(element) ?: return null
         val item = element.parent as NamedElement
         val icon = when (item.kind) {
-            Kind.TEST -> getTestStateIcon(TestUrls.test(command.folder.path, item.path), element.project, false)
+            Kind.TEST -> {
+                val url = TestUrls.test(command.folder.path, item.path)
+                val known = getTestStateIcon(url, element.project, false)
+                if (known === AllIcons.RunConfigurations.TestState.Green2 && url in element.project.service<CachedTests>()) return Info(CACHED, ExecutorAction.getActions(0)) { "Passed before, and taken from Blood's cache\n${command.line}" }
+                known
+            }
             Kind.NAMESPACE -> getTestStateIcon(TestUrls.namespace(command.folder.path, item.path), element.project, true)
             else -> AllIcons.RunConfigurations.TestState.Run
         }

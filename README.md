@@ -33,6 +33,7 @@ It is a preview, not signed, and may come with an older version of the plugin.
 
 - Syntax highlighting, with color settings, also for code inside of strings, such as `"${total(line)}"`. `needs` and `fails` have a color of their own
 - Go to Declaration, Go to Implementation, Find Usages, Go to Class and Go to Symbol
+- From a service to what provides it: its layers, bundles, and each `provide`. Use the icon at `needs`, or **Navigate | Related Symbol** at any usage
 - Call Hierarchy: who calls a function, and what it calls
 - Quick documentation, with the signature, the contract and the `///` comments
 - The standard library of the Blood that you have installed, to navigate to, complete and read
@@ -70,7 +71,8 @@ It is a preview, not signed, and may come with an older version of the plugin.
 
 **Running code, and packages**
 
-- Icons in the gutter that run a `main` function, a test, or all tests of a file, and show which tests passed
+- Icons in the gutter that run a `main` function, a test, or all tests of a file, and show which tests passed. A gray check mark is for a test that Blood
+  took from its cache, since it passed before with the same code
 - The results of tests as a tree, which leads to the code, compares the two sides of a failed `==`, and can rerun the failed ones
 - Links in the output that lead to the code
 - Completion in `package.blood` and `workspace.blood`, with Blood's own packages and the access they need, and a menu that runs `blood pkg lock` and others
