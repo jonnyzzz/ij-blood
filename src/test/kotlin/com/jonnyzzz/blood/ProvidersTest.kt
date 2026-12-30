@@ -61,6 +61,18 @@ class ProvidersTest : BasePlatformTestCase() {
     fun testFromNeeds() = assertEquals(expected.sorted(), items(sites.replace("needs {", "ne<caret>eds {")).sorted())
     fun testBehindName() = assertEquals(expected.sorted(), items(sites.replace("needs { app.Users }", "needs { app.Users<caret> }")).sorted())
 
+    /** The IDE's list keeps each of them, though none has an element for it, and leads there. */
+    fun testList() {
+        items(sites.replace("needs {", "ne<caret>eds {"))
+        val found = RelatedProviders().getItems(myFixture.file.findElementAt(myFixture.caretOffset)!!)
+        assertEquals(expected.size, LinkedHashSet(found).size)
+        assertTrue(found.all { it.element == null })
+        val popup = com.intellij.codeInsight.navigation.getRelatedItemsPopup(found, "Providers")
+        com.intellij.openapi.util.Disposer.dispose(popup)
+        found.single { it.customName!!.startsWith("test \"two\"") }.navigate()
+        assertEquals(5, com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).selectedTextEditor!!.caretModel.logicalPosition.line)
+    }
+
     fun testFromLayer() = assertEquals(
         listOf("Places that provide Users.Empty|test \"one\": provide { app.Users = app.Users.Empty }|use.blood:5"),
         items(sites.replace("= app.Users.Empty", "= app.Users.Em<caret>pty")),

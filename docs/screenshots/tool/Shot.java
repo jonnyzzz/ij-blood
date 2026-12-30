@@ -345,7 +345,7 @@ public class Shot implements StartupActivity.DumbAware {
                     if (popup instanceof com.intellij.ui.popup.list.ListPopupImpl list) {
                         if (!text.isEmpty()) {
                             var lines = list.getListStep().getValues().stream().map(value -> ((com.intellij.openapi.ui.popup.ListPopupStep<Object>) list.getListStep()).getTextFor(value)).toList();
-                            int found = java.util.stream.IntStream.range(0, lines.size()).filter(i -> lines.get(i).contains(text)).findFirst().orElseThrow(() -> new IllegalStateException("The list has only " + lines));
+                            int found = text.matches("#\\d+") ? Integer.parseInt(text.substring(1)) - 1 : java.util.stream.IntStream.range(0, lines.size()).filter(i -> lines.get(i).contains(text)).findFirst().orElseThrow(() -> new IllegalStateException("The list has only " + lines));
                             System.out.println("Chosen from " + lines);
                             list.getList().setSelectedIndex(found);
                         }
@@ -353,8 +353,9 @@ public class Shot implements StartupActivity.DumbAware {
                         return;
                     }
                     var list = popup instanceof com.intellij.ui.popup.AbstractPopup p ? com.intellij.util.ui.UIUtil.findComponentOfType(p.getComponent(), javax.swing.JList.class) : null;
-                    // The line with this text, or the selected one
-                    if (list != null && !text.isEmpty()) select(list, text);
+                    // The line with this text, or `#3` for the third, or the selected one
+                    if (list != null && text.matches("#\\d+")) list.setSelectedIndex(Integer.parseInt(text.substring(1)) - 1);
+                    else if (list != null && !text.isEmpty()) select(list, text);
                     var enter = list == null ? null : list.getActionForKeyStroke(javax.swing.KeyStroke.getKeyStroke("ENTER"));
                     if (enter != null) { enter.actionPerformed(new java.awt.event.ActionEvent(list, java.awt.event.ActionEvent.ACTION_PERFORMED, "enter")); return; }
                 }

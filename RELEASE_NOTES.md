@@ -11,6 +11,12 @@ From a service to what provides it, tests that Blood took from its cache, and sa
   waits as well. Errors on other lines stay.
 - Go to Implementation finds layers that take all functions from their service.
 
+![A list with the layers of a service and the places that provide it](https://raw.githubusercontent.com/jonnyzzz/ij-blood/main/docs/screenshots/providers.gif)
+
+![After a change in one test, the two others have a gray check mark](https://raw.githubusercontent.com/jonnyzzz/ij-blood/main/docs/screenshots/cached-tests.gif)
+
+![A `match` gets its arms from a fix, and nothing is red on the way](https://raw.githubusercontent.com/jonnyzzz/ij-blood/main/docs/screenshots/typing.gif)
+
 ## Fixed
 - **Introduce Variable** and **Extract Function** saw no change in a call with type arguments, such as `p.next<u8>(0)`, and Introduce Variable could
   swap two calls of a service. They now say why they can't.

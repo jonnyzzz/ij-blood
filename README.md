@@ -117,6 +117,10 @@ The code is [a small example](docs/screenshots/demo).
 
 ![A loop becomes the function subtotal, and a tree shows who calls it](docs/screenshots/extract-function.gif)
 
+**Writing code**, with a fix that adds the arms of a `match`:
+
+![Two arms of a match are filled in, and a package is added to package.blood with completion](docs/screenshots/typing.gif)
+
 **Parameters** of a function while you type its arguments:
 
 ![A comment goes on in the next line, completion puts in a call, and a popup shows which parameter comes next](docs/screenshots/parameter-info.gif)
@@ -124,6 +128,10 @@ The code is [a small example](docs/screenshots/demo).
 **Fixes for a signature** that lacks a service or an error:
 
 ![A function that reads a file gets its needs, its fails and a question mark from two fixes](docs/screenshots/effects.gif)
+
+**From a service to what provides it:**
+
+![A list with the layers of the service Prices and the places that provide it, and jumps to two of them](docs/screenshots/providers.gif)
 
 **Introduce Variable:**
 
@@ -140,6 +148,10 @@ The code is [a small example](docs/screenshots/demo).
 **Run icons** next to tests and `main`:
 
 ![Tests in Blood with icons that show how each of them ended, and a tree with the one that failed](docs/screenshots/run.png)
+
+**Tests from Blood's cache** have a gray check mark, here after a change in one of three tests:
+
+![One test changes and runs again with a green check mark, and the two others get a gray one](docs/screenshots/cached-tests.gif)
 
 <sub>Screenshots of IntelliJ IDEA: Copyright © 2026 JetBrains s.r.o. IntelliJ IDEA and the IntelliJ IDEA logo
 are trademarks of [JetBrains s.r.o.](https://www.jetbrains.com)</sub>

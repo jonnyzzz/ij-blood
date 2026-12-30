@@ -9,6 +9,7 @@ import com.intellij.navigation.GotoRelatedItem
 import com.intellij.navigation.GotoRelatedProvider
 import com.intellij.openapi.editor.markup.GutterIconRenderer
 import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.DumbService
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
@@ -73,8 +74,17 @@ object ProviderItems {
 
     private fun shortened(block: String): String = "provide " + block.replace(SPACES, " ").let { if (it.length > MAX_TEXT) it.take(MAX_TEXT) + "…" else it }
 
-    private class Item(element: PsiElement, private val text: String, group: String, private val picture: Icon) : GotoRelatedItem(element, group) {
-        private val place = element.containingFile.let { file -> file.name + (file.viewProvider.document?.let { ":" + (it.getLineNumber(element.textOffset) + 1) } ?: "") }
+    /** It gives the IDE no element: the list of 2026.3 reports an error when one of its lines has one and is chosen. */
+    private class Item(private val target: PsiElement, private val text: String, group: String, private val picture: Icon) : GotoRelatedItem(null, group, -1) {
+        private val place = target.containingFile.let { file -> file.name + (file.viewProvider.document?.let { ":" + (it.getLineNumber(target.textOffset) + 1) } ?: "") }
+        override fun equals(other: Any?): Boolean = other is Item && other.target == target
+        override fun hashCode(): Int = target.hashCode()
+
+        override fun navigate() {
+            val file = target.takeIf { it.isValid }?.containingFile?.virtualFile ?: return
+            OpenFileDescriptor(target.project, file, target.textOffset).navigate(true)
+        }
+
         override fun getCustomName(): String = text
         override fun getCustomContainerName(): String = place
         override fun getCustomIcon(): Icon = picture

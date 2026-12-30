@@ -6,6 +6,7 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.util.SystemInfo
+import com.intellij.testFramework.LightVirtualFile
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.builders.EmptyModuleFixtureBuilder
 import com.intellij.testFramework.fixtures.CodeInsightFixtureTestCase
@@ -141,6 +142,9 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         waitFor(listOf(error))
         caret("a half\"")
         myFixture.type(" ")
+        // As completion does
+        val copy = FileDocumentManager.getInstance().getDocument(LightVirtualFile("a.blood", BloodFileType, "fn f() { }"))!!
+        WriteCommandAction.runWriteCommandAction(project) { copy.insertString(0, " ") }
         assertEmpty(shown())
         waitFor(listOf(error))
         // On another line, it stays

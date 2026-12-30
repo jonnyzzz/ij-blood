@@ -43,6 +43,7 @@ import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.elementType
+import com.intellij.testFramework.LightVirtualFile
 import com.intellij.ui.EditorNotifications
 import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodFile
@@ -162,7 +163,8 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         EditorFactory.getInstance().eventMulticaster.addDocumentListener(object : DocumentListener {
             override fun documentChanged(event: DocumentEvent) {
                 val file = FileDocumentManager.getInstance().getFile(event.document) ?: return
-                if (file.fileType === BloodFileType) edited(file)
+                // Completion works in a copy of the file
+                if (file.fileType === BloodFileType && file !is LightVirtualFile) edited(file)
                 if (file.fileType === BloodFileType && canCheckCopy() && isShown(file)) typed(file)
             }
         }, this)

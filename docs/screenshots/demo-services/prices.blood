@@ -1,0 +1,29 @@
+namespace shop.prices
+
+/// Where the prices come from.
+pub service Prices {
+    fn of(name: str) -> u64
+}
+
+/// The prices of today.
+pub layer Prices.Live: Prices {
+    fn of(name: str) -> u64 { if name == "Tea" { 450 } else { 1100 } }
+}
+
+/// Everything is free.
+pub layer Prices.Free: Prices {
+    fn of(name: str) -> u64 { 0 }
+}
+
+/// The price of two with the same [name].
+pub fn pair(name: str) -> u64 needs { Prices } {
+    2 * Prices.of(name)
+}
+
+test "a pair of teas" {
+    provide { Prices.Live } { assert pair("Tea") == 900 }
+}
+
+test "a free pair" {
+    provide { Prices.Free } { assert pair("Cup") == 0 }
+}

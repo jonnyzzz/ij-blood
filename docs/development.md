@@ -136,6 +136,8 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 
 ## What the IDE does
 
+- The list of Related Symbol in 2026.3 reports an error, "PSI element … is provided on EDT", when a chosen `GotoRelatedItem` has an element. Ours has none,
+  and opens the file on its own.
 - **The tree hides a namespace until it has started**, so `TestProcess` starts all of them at once. It also hides tests that passed, unless
   the user turns that off: a run without failures shows only the root.
 - **Don't send `testCount`** when the tree is sent first. The IDE counts the tests twice then.
@@ -239,6 +241,8 @@ feature that one can see gets one too. It goes into the README, and with its ful
 ```shell
 python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/distributions/ij-blood-1.0-dev.zip docs/screenshots/tool/effects.txt docs/screenshots
 ```
+
+`providers.txt` needs the project with a service: put `DEMO=docs/screenshots/demo-services` before the command.
 
 The video for YouTube, in 4K with captions, and its thumbnail come from `youtube.txt`. They are too big for the repository, so give it
 another folder:
