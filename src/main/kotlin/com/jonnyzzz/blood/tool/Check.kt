@@ -2,6 +2,7 @@ package com.jonnyzzz.blood.tool
 
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
+import com.intellij.codeInsight.lookup.LookupManager
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.codeInsight.highlighting.HighlightErrorFilter
 import com.intellij.execution.ExecutionException
@@ -43,6 +44,7 @@ import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.elementType
+import com.intellij.testFramework.LightVirtualFile
 import com.intellij.ui.EditorNotifications
 import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodFile
@@ -162,7 +164,8 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         EditorFactory.getInstance().eventMulticaster.addDocumentListener(object : DocumentListener {
             override fun documentChanged(event: DocumentEvent) {
                 val file = FileDocumentManager.getInstance().getFile(event.document) ?: return
-                if (file.fileType === BloodFileType) edited(file)
+                // Completion works in a copy of the file
+                if (file.fileType === BloodFileType && file !is LightVirtualFile) edited(file)
                 if (file.fileType === BloodFileType && canCheckCopy() && isShown(file)) typed(file)
             }
         }, this)
@@ -189,12 +192,30 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         edit = file to System.nanoTime()
         calm?.cancel()
         calm = scope.launch(Dispatchers.Default) {
-            delay(CALM + 50)
+            // Who picks something from the list of completion is still writing, and who reads what an argument has to be, for a while
+            var turns = 0
+            do {
+                delay(CALM - 200)
+                val isChoosing = withContext(Dispatchers.EDT) { !project.isDisposed && (LookupManager.getInstance(project).activeLookup != null || turns++ < MAX_TURNS && isAtMissingArgument(file)) }
+                if (isChoosing) edit = file to System.nanoTime()
+            } while (isChoosing)
+            delay(250)
             if (hasHidden) withContext(Dispatchers.EDT) {
+                if (project.isDisposed) return@withContext
                 hasHidden = false
                 refresh(file)
             }
         }
+    }
+
+    /** Whether the caret is where the last argument of a call is still missing: `f(|)` or `f(a, |)`. */
+    private fun isAtMissingArgument(file: VirtualFile): Boolean {
+        val editor = FileEditorManager.getInstance(project).selectedTextEditor?.takeIf { it.virtualFile == file } ?: return false
+        val text = editor.document.immutableCharSequence
+        val caret = editor.caretModel.offset
+        val before = (caret - 1 downTo maxOf(0, caret - MAX_HEAD)).firstOrNull { !text[it].isWhitespace() } ?: return false
+        val after = (caret until minOf(text.length, caret + MAX_HEAD)).firstOrNull { !text[it].isWhitespace() } ?: return false
+        return text[before] in "(," && text[after] == ')'
     }
 
     /**
@@ -213,7 +234,8 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         val line = document.getLineNumber(caret)
         var end = range.endOffset
         val leaf = source.findElementAt(range.startOffset)
-        if (leaf.elementType === BloodTokens.LBRACE && leaf?.nextSibling.let { it is PsiWhiteSpace && it.nextSibling.elementType === BloodTokens.RBRACE }) end = maxOf(end, leaf!!.parent.textRange.endOffset)
+        // The value of a body is told at its `{`, and may be what someone writes
+        if (leaf.elementType === BloodTokens.LBRACE) end = maxOf(end, leaf!!.parent.textRange.endOffset)
         // `match` has no value while its arms have none
         if (leaf.elementType === BloodTokens.KEYWORD && leaf?.text == "match") generateSequence(leaf) { it.nextSibling }.take(MAX_HEAD).firstOrNull { it.elementType === BloodElements.BLOCK && it.firstChild.elementType === BloodTokens.LBRACE }
             ?.let { end = maxOf(end, it.textRange.endOffset) }
@@ -428,7 +450,10 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         /** Milliseconds without typing before the line with the caret shows its errors. */
         const val CALM = 1_500L
 
-        /** Elements between `match` and its arms. */
+        /** How many times longer the errors wait for a missing argument. */
+        const val MAX_TURNS = 3
+
+        /** Elements between `match` and its arms, and spaces around a missing argument. */
         const val MAX_HEAD = 200
 
         /** Nanoseconds. Errors that come later than this are no help while typing, and such checks take gigabytes of memory. */

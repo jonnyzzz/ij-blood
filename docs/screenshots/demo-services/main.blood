@@ -1,0 +1,7 @@
+namespace shop
+
+/// Prints what two teas cost.
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let cents = provide { prices.Prices.Live } { prices.pair("Tea") }
+    std.sys.Stdio.write_out("Two teas: ${cents}\n")?
+}

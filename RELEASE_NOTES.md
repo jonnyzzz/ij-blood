@@ -8,8 +8,16 @@ From a service to what provides it, tests that Blood took from its cache, and sa
 - **Tests from Blood's cache** have a gray check mark in the gutter instead of a green one: they passed before with the same code, so Blood didn't run
   them again. The output says how many these were.
 - **Less red while you type:** the line that you write shows its errors after a moment without typing, and an error about a comment or an empty body
-  waits as well. Errors on other lines stay.
+  waits as well. So does a call whose arguments you haven't written yet. Errors on other lines stay.
+- **Implement Trait** starts at the struct or the enum now, and asks only for the trait. It leaves out those that the type has already, also
+  from `@derive`, and offers Blood's own too, such as `Hash`. Before, it started at the trait, and its list also had types such as `u8`.
 - Go to Implementation finds layers that take all functions from their service.
+
+![A list with the layers of a service and the places that provide it](https://raw.githubusercontent.com/jonnyzzz/ij-blood/main/docs/screenshots/providers.gif)
+
+![After a change in one test, the two others have a gray check mark](https://raw.githubusercontent.com/jonnyzzz/ij-blood/main/docs/screenshots/cached-tests.gif)
+
+![A `match` gets its arms from a fix, and nothing is red on the way](https://raw.githubusercontent.com/jonnyzzz/ij-blood/main/docs/screenshots/typing.gif)
 
 ## Fixed
 - **Introduce Variable** and **Extract Function** saw no change in a call with type arguments, such as `p.next<u8>(0)`, and Introduce Variable could

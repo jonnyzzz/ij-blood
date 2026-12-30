@@ -18,6 +18,7 @@ import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.util.ThrowableComputable
 import com.intellij.psi.PsiComment
@@ -34,7 +35,6 @@ import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodFileType
 import com.jonnyzzz.blood.BloodTokens
-import com.jonnyzzz.blood.BloodWords
 import com.jonnyzzz.blood.psi.BloodScope
 import com.jonnyzzz.blood.psi.DeclarationIndex
 import com.jonnyzzz.blood.psi.ImplElement
@@ -46,37 +46,39 @@ import com.jonnyzzz.blood.psi.Place
 import com.jonnyzzz.blood.psi.ReferenceElement
 import com.jonnyzzz.blood.psi.back
 import com.jonnyzzz.blood.psi.implementedTraitMention
+import com.jonnyzzz.blood.psi.implementedType
 import com.jonnyzzz.blood.psi.next
 import com.jonnyzzz.blood.psi.plainName
 import com.jonnyzzz.blood.psi.targets
 
-/** Writes an `impl` of the trait at the caret: asks for the type, and whether it goes to this file or to a new one. */
+/** Writes an `impl` for the struct or the enum at the caret: asks for the trait, and whether it goes to this file or to a new one. */
 class ImplementTrait : IntentionAction {
     private var name = ""
 
-    override fun getText(): String = "Implement trait '$name'"
+    override fun getText(): String = "Implement trait for '$name'"
     override fun getFamilyName(): String = "Implement trait"
     override fun startInWriteAction(): Boolean = false
     override fun generatePreview(project: Project, editor: Editor, file: PsiFile): IntentionPreviewInfo = IntentionPreviewInfo.EMPTY
 
     override fun isAvailable(project: Project, editor: Editor?, file: PsiFile?): Boolean {
-        val trait = trait(file ?: return false, editor ?: return false) ?: return false
-        name = trait.name ?: return false
+        name = type(file ?: return false, editor ?: return false)?.name ?: return false
         return true
     }
 
-    private fun trait(file: PsiFile, editor: Editor): NamedElement? =
-        (header(file, editor.caretModel.offset) as? NamedElement)?.takeIf { it.kind == Kind.TRAIT && it.name != null && Implementations.isInProject(it) }
+    private fun type(file: PsiFile, editor: Editor): NamedElement? =
+        (header(file, editor.caretModel.offset) { it is NamedElement && (it.kind == Kind.STRUCT || it.kind == Kind.ENUM) } as? NamedElement)?.takeIf { it.name != null && Implementations.isInProject(it) }
 
     override fun invoke(project: Project, editor: Editor, file: PsiFile) {
-        val pointer = SmartPointerManager.createPointer(trait(file, editor) ?: return)
-        val types = ProgressManager.getInstance().runProcessWithProgressSynchronously(
-            ThrowableComputable<List<Choice>, RuntimeException> { runReadActionBlocking { pointer.element?.let(::types).orEmpty() } }, "Looking for Types", true, project,
+        val pointer = SmartPointerManager.createPointer(type(file, editor) ?: return)
+        val traits = ProgressManager.getInstance().runProcessWithProgressSynchronously(
+            ThrowableComputable<List<Place>, RuntimeException> { runReadActionBlocking { pointer.element?.let(::traits).orEmpty() } }, "Looking for Traits", true, project,
         )
-        choose("Implement $name for", types, editor, { it.name }, { it.place?.declaration?.container.orEmpty() }) { type ->
-            choose("Implement $name for ${type.name}", listOf(false, true), editor, { if (it) "In a new file" else "In this file" }, { "" }) { isNew ->
-                val trait = pointer.element
-                if (trait != null) implement(project, trait, type, isNew)
+        val type = pointer.element?.name ?: return
+        choose("Implement for $type", traits, editor, { it.declaration.name }, { it.declaration.container }) { trait ->
+            choose("Implement ${trait.declaration.name} for $type", listOf(false, true), editor, { if (it) "In a new file" else "In this file" }, { "" }) { isNew ->
+                val chosen = trait.element(file.manager)
+                val target = pointer.element
+                if (chosen != null && target != null) implement(project, chosen, target, isNew)
             }
         }
     }
@@ -87,22 +89,27 @@ class ImplementTrait : IntentionAction {
             .setItemChosenCallback(action).createPopup().showInBestPositionFor(editor)
     }
 
-    /** A type of the project, or without a [place] one that is a part of Blood. */
-    internal class Choice(val name: String, val place: Place?)
-
     companion object {
-        /** Those of the same file first, then of the same namespace. */
-        internal fun types(trait: NamedElement): List<Choice> {
-            val file = trait.containingFile.originalFile.virtualFile
-            val namespace = Paths.namespace(trait)
-            val found = DeclarationIndex.types(trait.project)
-                .sortedWith(compareBy({ it.file != file }, { it.declaration.container != namespace }, { it.declaration.container }, { if (it.file == file) it.declaration.offset else 0 }, { it.declaration.name }))
-            return found.map { Choice(it.declaration.name, it) } + BloodWords.PRIMITIVES.sorted().map { Choice(it, null) }
+        /** What [type] doesn't implement yet: the traits of the same file first, then of the same namespace, of the project, and of Blood. */
+        internal fun traits(type: NamedElement): List<Place> {
+            val file = type.containingFile.originalFile.virtualFile
+            val namespace = Paths.namespace(type)
+            val index = ProjectFileIndex.getInstance(type.project)
+            // An `impl` without functions isn't in the index
+            val near = type.containingFile.children.filter { it is ImplElement && implementedType(it)?.substringAfterLast('.') == type.name }
+            val far = DeclarationIndex.implementedFor(type.path, type.project).mapNotNull { it.element(type.manager)?.let(Implementations::holder) }
+            // `@derive(Eq)` makes an `impl` too
+            val derived = type.children.filter { it.elementType === BloodElements.ATTRIBUTE && it.text.removePrefix("@").trimStart().startsWith("derive") }
+                .flatMap { PsiTreeUtil.findChildrenOfType(it, ReferenceElement::class.java) }
+            val has = ((near + far).distinct().mapNotNull(::implementedTraitMention) + derived).flatMap(::targets).mapTo(HashSet()) { it.path }
+            return DeclarationIndex.traits(type.project).filter { Paths.join(it.declaration.container, it.declaration.name) !in has }.sortedWith(
+                compareBy({ !index.isInContent(it.file) }, { it.file != file }, { it.declaration.container != namespace }, { it.declaration.container }, { if (it.file == file) it.declaration.offset else 0 }, { it.declaration.name }),
+            )
         }
 
         /** The caret goes to the first function without code. */
-        internal fun implement(project: Project, trait: NamedElement, type: Choice, isNew: Boolean) {
-            val file = trait.containingFile
+        internal fun implement(project: Project, trait: NamedElement, type: NamedElement, isNew: Boolean) {
+            val file = type.containingFile
             val (text, name) = ProgressManager.getInstance().runProcessWithProgressSynchronously(
                 ThrowableComputable<Pair<String, String>, RuntimeException> {
                     runReadActionBlocking { text(trait, type) to fileName(trait, type) }
@@ -114,8 +121,8 @@ class ImplementTrait : IntentionAction {
                 val start: Int
                 if (isNew) {
                     val directory = file.originalFile.containingDirectory ?: return@runWriteCommandAction
-                    val namespace = Paths.namespace(trait)
-                    val head = if (namespace.isEmpty()) "" else "namespace ${namespaceText(trait)}\n\n"
+                    val namespace = Paths.namespace(type)
+                    val head = if (namespace.isEmpty()) "" else "namespace ${namespaceText(type)}\n\n"
                     var free = name
                     var number = 2
                     while (directory.findFile("$free.blood") != null) free = "$name${number++}"
@@ -124,7 +131,7 @@ class ImplementTrait : IntentionAction {
                 } else {
                     target = file
                     val document = documents.getDocument(file) ?: return@runWriteCommandAction
-                    val end = lastOf(trait).textRange.endOffset
+                    val end = lastOf(type).textRange.endOffset
                     document.insertString(end, "\n\n" + text)
                     documents.commitDocument(document)
                     start = end + 2
@@ -137,26 +144,25 @@ class ImplementTrait : IntentionAction {
         }
 
         /** The namespace as it is written, since a name in it may need its `r#`. */
-        private fun namespaceText(trait: NamedElement): String =
-            generateSequence<PsiElement>(trait) { it.prevSibling }.first { it.elementType === BloodElements.NAMESPACE }.text.removePrefix("namespace").trim().removeSuffix(";")
+        private fun namespaceText(type: NamedElement): String =
+            generateSequence<PsiElement>(type) { it.prevSibling }.first { it.elementType === BloodElements.NAMESPACE }.text.removePrefix("namespace").trim().removeSuffix(";")
 
-        /** The [trait], or the last of its `impl`s that follow. */
-        private fun lastOf(trait: NamedElement): PsiElement {
-            var last: PsiElement = trait
-            while (true) last = next(last)?.takeIf { it is ImplElement && implementedTraitMention(it)?.let { mention -> plainName(mention.text) } == trait.name } ?: return last
+        /** The [type], or the last of its `impl`s that follow. */
+        private fun lastOf(type: NamedElement): PsiElement {
+            var last: PsiElement = type
+            while (true) last = next(last)?.takeIf { it is ImplElement && implementedType(it) == type.name } ?: return last
         }
 
-        private fun fileName(trait: NamedElement, type: Choice): String = snake(trait.name.orEmpty()) + "_for_" + snake(type.name)
+        private fun fileName(trait: NamedElement, type: NamedElement): String = snake(trait.name.orEmpty()) + "_for_" + snake(type.name.orEmpty())
 
         internal fun snake(name: String): String = name.replace(Regex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])"), "_").lowercase()
 
         private fun parameters(owner: PsiElement): List<NamedElement> = owner.children.filterIsInstance<NamedElement>().filter { it.kind == Kind.TYPE_PARAMETER }
 
-        internal fun text(trait: NamedElement, choice: Choice): String {
-            val type = choice.place?.element(trait.manager)
-            val own = type?.let(::parameters).orEmpty()
+        internal fun text(trait: NamedElement, type: NamedElement): String {
+            val own = parameters(type)
             val bounds = if (own.isEmpty()) "" else {
-                val open = generateSequence(type!!.firstChild) { it.nextSibling }.first { it.elementType === BloodTokens.LT }
+                val open = generateSequence(type.firstChild) { it.nextSibling }.first { it.elementType === BloodTokens.LT }
                 // `T: Eq<u8>>` ends with one sign
                 var angles = 0
                 val end = generateSequence(open) { it.nextSibling }.first {
@@ -167,12 +173,11 @@ class ImplementTrait : IntentionAction {
                     }
                     angles <= 0 || it.nextSibling == null
                 }
-                Signatures.text(generateSequence(open) { it.nextSibling }.takeWhile { it !== end }.toList(), trait, emptyMap()) + end.text
+                Signatures.text(generateSequence(open) { it.nextSibling }.takeWhile { it !== end }.toList(), type, emptyMap()) + end.text
             }
-            val name = if (type == null) choice.name else Signatures.shortest(type, trait)
             fun arguments(parameters: List<NamedElement>) = if (parameters.isEmpty()) "" else parameters.joinToString(", ", "<", ">") { it.name.orEmpty() }
-            val functions = Signatures.missing(trait, emptySet()).map { Signatures.text(it, trait, emptyMap()) }
-            return "impl$bounds ${trait.nameIdentifier!!.text}${arguments(parameters(trait))} for $name${arguments(own)} {" + bodies(functions, trait.containingFile) + "}"
+            val functions = Signatures.missing(trait, emptySet()).map { Signatures.text(it, type, emptyMap()) }
+            return "impl$bounds ${Signatures.shortest(trait, type)}${arguments(parameters(trait))} for ${type.nameIdentifier!!.text}${arguments(own)} {" + bodies(functions, type.containingFile) + "}"
         }
 
         internal fun bodies(functions: List<String>, file: PsiFile): String {
@@ -180,13 +185,14 @@ class ImplementTrait : IntentionAction {
             return functions.joinToString("\n") { "\n$indent$it {\n\n$indent}" } + if (functions.isEmpty()) "\n\n" else "\n"
         }
 
-        /** The innermost trait or `impl` with [offset] in front of its braces. */
-        internal fun header(file: PsiFile, offset: Int): PsiElement? {
+        /** The innermost `impl`, or what else [isMeant], with [offset] in front of its braces. */
+        internal fun header(file: PsiFile, offset: Int, isMeant: (PsiElement) -> Boolean = { it is ImplElement }): PsiElement? {
             if (file !is BloodFile) return null
             for (leaf in listOfNotNull(file.findElementAt(offset), if (offset > 0) file.findElementAt(offset - 1) else null)) {
-                val found = generateSequence(leaf) { it.parent }.takeWhile { it !is PsiFile }.firstOrNull { it is ImplElement || it.elementType === BloodElements.TRAIT } ?: continue
-                val body = BloodScope.body(found) ?: continue
-                if (offset <= body.textRange.startOffset) return found
+                val found = generateSequence(leaf) { it.parent }.takeWhile { it !is PsiFile }.firstOrNull(isMeant) ?: continue
+                val body = BloodScope.body(found)
+                // `struct Id(u64)` has no braces
+                if (offset <= (body?.textRange?.startOffset ?: if (found is ImplElement) continue else found.textRange.endOffset)) return found
             }
             return null
         }

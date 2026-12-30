@@ -1,0 +1,22 @@
+# From a service to what provides it: providers.gif, with the project in docs/screenshots/demo-services. It needs no focus
+size 900 470 2
+open prices.blood
+smart
+wait 5000
+hide Project
+caret     2 * Prices.o|f(name)
+wait 1500
+record
+wait 1500
+action GotoRelated
+wait 2500
+choose #1
+wait 2500
+open prices.blood
+caret     2 * Prices.o|f(name)
+wait 900
+action GotoRelated
+wait 1500
+choose #5
+wait 3000
+stop

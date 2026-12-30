@@ -166,15 +166,16 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
             return places(name, scope, accepts).mapNotNull { it.element(manager) }
         }
 
-        /** The structs and enums of the project. */
-        fun types(project: Project): List<Place> {
+        /** The traits of the project, and those that any code can mention or that are right in `std`. */
+        fun traits(project: Project): Set<Place> {
+            val shared = (prelude(project) + members("std", project)).filter { it.declaration.kind == Kind.TRAIT }
             val scope = GlobalSearchScope.projectScope(project)
             val names = ArrayList<String>()
             FileBasedIndex.getInstance().processAllKeys(NAME, { if (isName(it) && it[0].isUpperCase()) names.add(it); true }, scope, null)
             return names.flatMap { name ->
                 ProgressManager.checkCanceled()
-                places(name, scope) { it.kind == Kind.STRUCT || it.kind == Kind.ENUM }
-            }
+                places(name, scope) { it.kind == Kind.TRAIT }
+            }.plus(shared).distinctBy { it.file to it.declaration.offset }.toSet()
         }
 
         fun isName(key: String): Boolean = key.isNotEmpty() && key[0] !in "=@+*#%"

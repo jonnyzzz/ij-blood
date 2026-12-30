@@ -1,5 +1,5 @@
-trait Priced {
-    fn cents(item: Self) -> u64
+struct Line {
+    price: u64
 }
 
 impl Priced for Line {

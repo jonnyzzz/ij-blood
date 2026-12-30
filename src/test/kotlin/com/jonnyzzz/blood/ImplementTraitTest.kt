@@ -9,42 +9,71 @@ import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
 
 class ImplementTraitTest : BasePlatformTestCase() {
-    private fun implement(type: String, isNew: Boolean = false) {
-        val trait = myFixture.file.children.filterIsInstance<NamedElement>().first { it.kind == Kind.TRAIT }
-        ImplementTrait.implement(project, trait, ImplementTrait.types(trait).first { it.name == type }, isNew)
+    private fun type() = myFixture.file.children.filterIsInstance<NamedElement>().first { it.kind == Kind.STRUCT || it.kind == Kind.ENUM }
+    private fun offered() = ImplementTrait.traits(type()).map { it.declaration.name }
+
+    private fun implement(trait: String, isNew: Boolean = false) {
+        ImplementTrait.implement(project, ImplementTrait.traits(type()).first { it.declaration.name == trait }.element(psiManager)!!, type(), isNew)
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
     }
 
     fun testInThisFile() {
-        myFixture.configureByText("a.blood", "namespace a\n\nstruct P { x: u8 }\n\ntrait <caret>T {\n    fn go(p: Self, by: u8 = 1) -> P from {} // Why\n    fn more(p: Self) -> u8 { 1 }\n    fn end(\n        mut p: Self,\n        // Of all\n        all: Vec<P>,\n    ) fails { E }\n}\n\nimpl T for u8 { fn go(p: Self, by: u8) -> P {} }\n\nfn f() {}\n")
-        assertTrue(myFixture.availableIntentions.any { it.text == "Implement trait 'T'" })
-        implement("P")
-        myFixture.checkResult("namespace a\n\nstruct P { x: u8 }\n\ntrait T {\n    fn go(p: Self, by: u8 = 1) -> P from {} // Why\n    fn more(p: Self) -> u8 { 1 }\n    fn end(\n        mut p: Self,\n        // Of all\n        all: Vec<P>,\n    ) fails { E }\n}\n\nimpl T for u8 { fn go(p: Self, by: u8) -> P {} }\n\nimpl T for P {\n    fn go(p: Self, by: u8) -> P {\n        <caret>\n    }\n\n    fn end(mut p: Self, all: Vec<P>) fails { E } {\n\n    }\n}\n\nfn f() {}\n")
+        myFixture.configureByText("a.blood", "namespace a\n\nstruct <caret>P { x: u8 }\n\ntrait T {\n    fn go(p: Self, by: u8 = 1) -> P from {} // Why\n    fn more(p: Self) -> u8 { 1 }\n    fn end(\n        mut p: Self,\n        // Of all\n        all: Vec<P>,\n    ) fails { E }\n}\n\nimpl T for u8 { fn go(p: Self, by: u8) -> P {} }\n\nfn f() {}\n")
+        assertTrue(myFixture.availableIntentions.any { it.text == "Implement trait for 'P'" })
+        implement("T")
+        myFixture.checkResult("namespace a\n\nstruct P { x: u8 }\n\nimpl T for P {\n    fn go(p: Self, by: u8) -> P {\n        <caret>\n    }\n\n    fn end(mut p: Self, all: Vec<P>) fails { E } {\n\n    }\n}\n\ntrait T {\n    fn go(p: Self, by: u8 = 1) -> P from {} // Why\n    fn more(p: Self) -> u8 { 1 }\n    fn end(\n        mut p: Self,\n        // Of all\n        all: Vec<P>,\n    ) fails { E }\n}\n\nimpl T for u8 { fn go(p: Self, by: u8) -> P {} }\n\nfn f() {}\n")
+    }
+
+    /** Only traits are to choose from, without those that the type has, and Blood's own come last. */
+    fun testOffered() {
+        myFixture.addFileToProject("b.blood", "namespace a.b\npub trait Far { fn far(p: Self) }\ntrait Done { fn done(p: Self) }\nstruct Other {}\nimpl Done for a.P { fn done(p: Self) {} }\nimpl Far for Other { fn far(p: Self) {} }\n")
+        myFixture.configureByText("a.blood", "namespace a\nenum <caret>P { A }\ntrait Near {}\ntrait Empty {}\nimpl Empty for P {}\n")
+        val found = offered()
+        assertEquals(listOf("Near", "Far"), found.take(2))
+        assertFalse(found.toString(), found.any { it in setOf("Done", "Empty", "Other", "P", "u8", "str") })
+        assertEquals(found, found.distinct())
+        implement("Far")
+        // Behind the `impl`s that the type has
+        assertTrue(myFixture.file.text, myFixture.file.text.startsWith("namespace a\nenum P { A }\n\nimpl b.Far for P {\n    fn far(p: Self) {\n"))
+    }
+
+    /** `@derive` implements a trait as well, also one with a path. */
+    fun testDerived() {
+        myFixture.addFileToProject("b.blood", "namespace a.b\npub trait Far {}\npub trait Other {}\n")
+        myFixture.configureByText("a.blood", "namespace a\ntrait Near {}\n\n/// Doc.\n@derive(Near, b.Far)\nstruct <caret>P { x: u8 }\n")
+        assertEquals(listOf("Other"), offered())
+    }
+
+    fun testWithoutBraces() {
+        for (code in listOf("struct <caret>Id(u64)\n", "struct I<caret>d(u64)\nstruct Q {}\n")) {
+            myFixture.configureByText("a.blood", code)
+            assertEquals(1, myFixture.availableIntentions.count { it.text == "Implement trait for 'Id'" })
+        }
     }
 
     fun testInNewFile() {
-        myFixture.addFileToProject("b.blood", "namespace a.b\nstruct HTTPLine<X: Eq, Y> { x: X }\n")
-        myFixture.configureByText("a.blood", "namespace a\ntrait <caret>BigThing { fn go(p: Self) }\n")
-        implement("HTTPLine", isNew = true)
+        myFixture.addFileToProject("b.blood", "namespace a.b\ntrait BigThing { fn go(p: Self) }\n")
+        myFixture.configureByText("a.blood", "namespace a\nstruct <caret>HTTPLine<X: Eq, Y> { x: X }\n")
+        implement("BigThing", isNew = true)
         val made = myFixture.findFileInTempDir("big_thing_for_http_line.blood")
-        assertEquals("namespace a\n\nimpl<X: Eq, Y> BigThing for b.HTTPLine<X, Y> {\n    fn go(p: Self) {\n        \n    }\n}\n", FileDocumentManager.getInstance().getDocument(made)!!.text)
+        assertEquals("namespace a\n\nimpl<X: Eq, Y> b.BigThing for HTTPLine<X, Y> {\n    fn go(p: Self) {\n        \n    }\n}\n", FileDocumentManager.getInstance().getDocument(made)!!.text)
     }
 
     /** One goes on typing between the braces, on a line of its own. */
     fun testWithoutFunctions() {
-        myFixture.configureByText("a.blood", "struct P {}\ntrait <caret>T {}\n")
-        implement("P")
-        myFixture.checkResult("struct P {}\ntrait T {}\n\nimpl T for P {\n    <caret>\n}\n")
+        myFixture.configureByText("a.blood", "trait T {}\nstruct <caret>P {}\n")
+        implement("T")
+        myFixture.checkResult("trait T {}\nstruct P {}\n\nimpl T for P {\n    <caret>\n}\n")
     }
 
     fun testTypeArguments() {
         TemplateManagerImpl.setTemplateTesting(testRootDisposable)
-        myFixture.configureByText("a.blood", "namespace a\nstruct P {}\ntrait <caret>Into<A> { fn go(p: Self, a: A) -> Vec<A> }\n")
-        implement("P")
+        myFixture.configureByText("a.blood", "namespace a\ntrait Into<A> { fn go(p: Self, a: A) -> Vec<A> }\nstruct <caret>P {}\n")
+        implement("Into")
         myFixture.type("u8\t")
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
         myFixture.type("[a]")
-        myFixture.checkResult("namespace a\nstruct P {}\ntrait Into<A> { fn go(p: Self, a: A) -> Vec<A> }\n\nimpl Into<u8> for P {\n    fn go(p: Self, a: u8) -> Vec<u8> {\n        [a]\n    }\n}\n")
+        myFixture.checkResult("namespace a\ntrait Into<A> { fn go(p: Self, a: A) -> Vec<A> }\nstruct P {}\n\nimpl Into<u8> for P {\n    fn go(p: Self, a: u8) -> Vec<u8> {\n        [a]\n    }\n}\n")
     }
 
     /** The names of the trait's file may mean nothing in another namespace. */
@@ -65,7 +94,7 @@ class ImplementTraitTest : BasePlatformTestCase() {
     }
 
     fun testNothingToImplement() {
-        for (code in listOf("struct <caret>P {}", "trait T { fn <caret>go(p: Self) }", "impl <caret>Zz for P {}", "trait T {}\nimpl <caret>T for P {}", "trait <caret>", "impl <caret>", "trait T { fn go(p: Self) }\nimpl <caret>T for P", "trait T { fn go(p: Self) }\nimpl <caret>T for P {")) {
+        for (code in listOf("struct P { <caret>x: u8 }", "trait <caret>T {}\nstruct P {}", "trait T { fn <caret>go(p: Self) }", "impl <caret>Zz for P {}", "trait T {}\nimpl <caret>T for P {}", "trait <caret>", "impl <caret>", "trait T { fn go(p: Self) }\nimpl <caret>T for P", "trait T { fn go(p: Self) }\nimpl <caret>T for P {")) {
             myFixture.configureByText("b.blood", code)
             assertEquals(code, emptyList<String>(), myFixture.availableIntentions.map { it.text }.filter { it.startsWith("Implement") })
         }

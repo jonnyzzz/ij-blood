@@ -136,6 +136,8 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 
 ## What the IDE does
 
+- The list of Related Symbol in 2026.3 reports an error, "PSI element … is provided on EDT", when a chosen `GotoRelatedItem` has an element. Ours has none,
+  and opens the file on its own.
 - **The tree hides a namespace until it has started**, so `TestProcess` starts all of them at once. It also hides tests that passed, unless
   the user turns that off: a run without failures shows only the root.
 - **Don't send `testCount`** when the tree is sent first. The IDE counts the tests twice then.
@@ -168,6 +170,8 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | Unknown names, with the messages of Blood 0.0.26 | `UnknownNamesTest` |
 | Run icons, links, and reading what `blood` prints | `ToolTest` |
 | The tree of tests, with a script in place of `blood` | `TestTreeTest` |
+
+Run one Gradle test task at a time. Two of them share the sandbox and its indexes, and fail with "Cannot create child file" or an `EOFException`.
 
 After a change to the lexer, the parser, the index or resolving, also run what the **Blood sources** workflow runs:
 
@@ -218,6 +222,13 @@ unless its script has the line `# Shows errors`. It also rejects one with an err
 The IDE closes hints and lists when its window loses the focus, so a script with those takes it with `focus`, and `active` checks that. Record only while
 nobody uses the computer: what someone types goes into the recording.
 
+If the computer is in use, record in a macOS VM of [Tart](https://tart.run), with a display such as `1600x1000pt`, which is one with 2x. Three things
+to know:
+
+- A folder shared with `--dir` gave empty files when the IDE was copied from it. Copy with `tar` over SSH, and compare checksums.
+- The IDE asks for its user agreement in a new system, and waits. Only who uses the IDE can accept that.
+- `tart exec` starts programs in the session with the screen.
+
 `docs/screenshots/tool/make.py` makes all of them in one go, in an installed IntelliJ IDEA on macOS with settings of its own, from what
 `docs/screenshots/tool/script.txt` says and with the code in `docs/screenshots/demo`:
 
@@ -239,6 +250,8 @@ feature that one can see gets one too. It goes into the README, and with its ful
 ```shell
 python3 docs/screenshots/tool/make.py "/Applications/IntelliJ IDEA.app" build/distributions/ij-blood-1.0-dev.zip docs/screenshots/tool/effects.txt docs/screenshots
 ```
+
+`providers.txt` needs the project with a service: put `DEMO=docs/screenshots/demo-services` before the command.
 
 The video for YouTube, in 4K with captions, and its thumbnail come from `youtube.txt`. They are too big for the repository, so give it
 another folder:

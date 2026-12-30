@@ -6,6 +6,7 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.util.SystemInfo
+import com.intellij.testFramework.LightVirtualFile
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.builders.EmptyModuleFixtureBuilder
 import com.intellij.testFramework.fixtures.CodeInsightFixtureTestCase
@@ -141,6 +142,9 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         waitFor(listOf(error))
         caret("a half\"")
         myFixture.type(" ")
+        // As completion does
+        val copy = FileDocumentManager.getInstance().getDocument(LightVirtualFile("a.blood", BloodFileType, "fn f() { }"))!!
+        WriteCommandAction.runWriteCommandAction(project) { copy.insertString(0, " ") }
         assertEmpty(shown())
         waitFor(listOf(error))
         // On another line, it stays
@@ -171,6 +175,48 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         PlatformTestUtil.waitWithEventsDispatching("No check", { project.service<Checks>().problems(myFixture.file.virtualFile).isNotEmpty() }, 20)
         assertEmpty(shown())
         waitFor(listOf("{: type_mismatch: expected `u64`, found `()`"))
+    }
+
+    /** The body isn't empty any more, but the error is of the time when it was, and the list is open for longer than a pause lasts. */
+    fun testChoosingInBody() {
+        if (SystemInfo.isWindows) return
+        BloodSettings.instance.state.isCheckedWhileTyping = true
+        stub("""printf '%s' '{"diagnostics":["[check] rejected type_mismatch: expected `u64`, found `()` (p.g) at sub/b.blood:4:14"]}'; exit 1""")
+        val file = myFixture.addFileToProject("sub/b.blood", "namespace p\nfn one() -> u64 { 1 }\nfn once() -> u64 { 2 }\nfn g() ->u64 {\n    \n}\n")
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        caret("->u64 {\n    ")
+        myFixture.type("on")
+        myFixture.completeBasic()
+        assertTrue(myFixture.lookupElementStrings.orEmpty().size > 1)
+        PlatformTestUtil.waitWithEventsDispatching("No check", { project.service<Checks>().problems(myFixture.file.virtualFile).isNotEmpty() }, 20)
+        val end = System.nanoTime() + 2_500_000_000
+        while (System.nanoTime() < end) {
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+            assertEmpty(shown())
+            Thread.sleep(20)
+        }
+        assertNotNull(myFixture.lookup)
+        com.intellij.codeInsight.lookup.LookupManager.getInstance(project).hideActiveLookup()
+        waitFor(listOf("{: type_mismatch: expected `u64`, found `()`"))
+    }
+
+    /** Reading what the parameters are takes longer than a pause between two words. The error comes in the end, or at once elsewhere. */
+    fun testMissingArgument() {
+        if (SystemInfo.isWindows) return
+        BloodSettings.instance.state.isCheckedWhileTyping = true
+        stub("""printf '%s' '{"diagnostics":["[check] rejected argument_arity_mismatch: expected 2 arguments, got 1 (p.g) at sub/b.blood:4:5"]}'; exit 1""")
+        val file = myFixture.addFileToProject("sub/b.blood", "namespace p\nfn two(a: u8, b: u8) {}\nfn g() {\n    two()\n}\n")
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        caret("    two(")
+        myFixture.type("1, ")
+        PlatformTestUtil.waitWithEventsDispatching("No check", { project.service<Checks>().problems(myFixture.file.virtualFile).isNotEmpty() }, 20)
+        val end = System.nanoTime() + 2_500_000_000
+        while (System.nanoTime() < end) {
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+            assertEmpty(shown())
+            Thread.sleep(20)
+        }
+        waitFor(listOf("two: argument_arity_mismatch: expected 2 arguments, got 1"))
     }
 
     /** The compiler tells the word `match`, and the arms are what is unfinished. */

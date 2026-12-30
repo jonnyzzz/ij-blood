@@ -1,0 +1,29 @@
+# Tests that ran, and tests from Blood's cache: cached-tests.gif. It needs no focus
+size 900 760 2
+open cart.blood
+smart
+wait 4000
+hide Project
+caret namespace shop.|cart
+action RunClass
+tests
+wait 1500
+caret test "a dis|count in percent"
+wait 1500
+record
+wait 1500
+caret == |1800
+delete 1800
+type 1000 + 800
+wait 900
+save
+wait 1200
+caret namespace shop.|cart
+wait 300
+action RunClass
+console from its cache
+tests
+caret test "a dis|count in percent"
+wait 4500
+stop
+has cart.blood == 1000 + 800
