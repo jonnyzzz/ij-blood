@@ -167,7 +167,7 @@ class TestProcess(private val configuration: SourceRunConfiguration, private val
             say(ServiceMessageBuilder.testSuiteFinished(suite.name).addAttribute("nodeId", suite.id.toString()))
         }
         val cached = results.values.count { it?.isCached == true }
-        if (cached > 0) say("Blood ran ${results.values.count { it != null && !it.isCached && !it.isRefused }} of the tests, and took $cached from its cache. Set BLOOD_NO_VERDICT_CACHE=1 to run all of them.\n", ProcessOutputTypes.STDOUT)
+        if (cached > 0) say("Blood ran ${report.executed ?: results.values.count { it != null && !it.isCached && !it.isRefused }} of the tests, and took $cached from its cache. Set BLOOD_NO_VERDICT_CACHE=1 to run all of them.\n", ProcessOutputTypes.STDOUT)
         return code
     }
 

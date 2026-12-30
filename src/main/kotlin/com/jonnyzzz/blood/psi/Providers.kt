@@ -33,6 +33,10 @@ import java.io.DataOutput
 class Providers(val layers: List<NamedElement>, val bundles: List<NamedElement>, val sites: List<ReferenceElement>, val isCut: Boolean) {
     companion object {
         const val MAX_SITES = 200
+        private const val MAX_READ = 5_000
+
+        /** `layer Host = { A, B }` is the same as with the word `bundle`. */
+        fun isBundle(provider: NamedElement): Boolean = provider.kind == Kind.BUNDLE || provider.kind == Kind.LAYER && ProviderIndex.parts(provider) != null
 
         /** For a service, a layer or a bundle. The sites are those of the project, and those near [from] come first. */
         fun of(start: NamedElement, from: PsiElement): Providers {
@@ -42,12 +46,19 @@ class Providers(val layers: List<NamedElement>, val bundles: List<NamedElement>,
             while (waiting.isNotEmpty()) {
                 val next = waiting.removeFirst()
                 val users = mentions(if (next.kind == Kind.SERVICE) ProviderIndex.LAYER else ProviderIndex.BUNDLE, listOf(next), all)
-                for (mention in users) PsiTreeUtil.getParentOfType(mention, NamedElement::class.java)?.let { if (seen.add(it)) waiting.add(it) }
+                for (mention in users.take(MAX_READ)) PsiTreeUtil.getParentOfType(mention, NamedElement::class.java)?.let { if (seen.add(it)) waiting.add(it) }
             }
             val sites = LinkedHashMap<PsiElement, ReferenceElement>()
             var isCut = false
             val near = from.containingFile.originalFile.virtualFile
-            for (mention in mentions(ProviderIndex.PROVIDE, seen, GlobalSearchScope.projectScope(start.project), near)) {
+            // Other layers may have the same name, so their mentions are read too
+            var read = 0
+            for (mention in candidates(ProviderIndex.PROVIDE, seen, GlobalSearchScope.projectScope(start.project), near)) {
+                if (read++ == MAX_READ) {
+                    isCut = true
+                    break
+                }
+                if (targets(mention).none(seen::contains) || start.kind == Kind.SERVICE && pinned(mention)?.let { start !in it } == true) continue
                 if (sites.size == MAX_SITES && mention.parent !in sites) {
                     isCut = true
                     break
@@ -56,7 +67,13 @@ class Providers(val layers: List<NamedElement>, val bundles: List<NamedElement>,
                 sites.putIfAbsent(mention.parent, mention)
             }
             val others = seen.drop(1)
-            return Providers(others.filter { it.kind == Kind.LAYER }, others.filter { it.kind == Kind.BUNDLE }, sites.values.toList(), isCut)
+            return Providers(others.filterNot(::isBundle), others.filter(::isBundle), sites.values.toList(), isCut)
+        }
+
+        /** The service that `provide { Service = Layer }` takes the layer for, and no other that it has. */
+        private fun pinned(layer: ReferenceElement): List<NamedElement>? {
+            val sign = back(BloodScope.pathTo(layer)?.first() ?: return null)?.takeIf { it.elementType === BloodTokens.EQ } ?: return null
+            return targets(back(sign))
         }
 
         /** The layers of a [service], also those that take all functions from it. */
@@ -64,9 +81,11 @@ class Providers(val layers: List<NamedElement>, val bundles: List<NamedElement>,
             mentions(ProviderIndex.LAYER, listOf(service), scope).mapNotNull { PsiTreeUtil.getParentOfType(it, NamedElement::class.java) }.distinct().toList()
 
         /** One file after the other, since a name may be in thousands. */
-        private fun mentions(role: String, wanted: Collection<NamedElement>, scope: GlobalSearchScope, near: VirtualFile? = null): Sequence<ReferenceElement> {
+        private fun mentions(role: String, wanted: Collection<NamedElement>, scope: GlobalSearchScope): Sequence<ReferenceElement> = candidates(role, wanted, scope, null).filter { mention -> targets(mention).any(wanted::contains) }
+
+        private fun candidates(role: String, wanted: Collection<NamedElement>, scope: GlobalSearchScope, near: VirtualFile?): Sequence<ReferenceElement> {
             val places = HashMap<VirtualFile, MutableSet<Int>>()
-            for (key in wanted.mapTo(HashSet()) { ProviderIndex.key(it) }) {
+            for (key in wanted.flatMapTo(HashSet()) { ProviderIndex.keys(it) }) {
                 FileBasedIndex.getInstance().processValues(ProviderIndex.NAME, role + key, null, { file, offsets -> places.getOrPut(file) { sortedSetOf() }.addAll(offsets); true }, scope)
             }
             val depths = places.keys.associateWith { commonDepth(it, near) }
@@ -74,7 +93,7 @@ class Providers(val layers: List<NamedElement>, val bundles: List<NamedElement>,
             return places.keys.sortedWith(compareByDescending<VirtualFile> { depths[it] }.thenBy { it.path }).asSequence().flatMap { file ->
                 ProgressManager.checkCanceled()
                 val source = manager.findFile(file)
-                places.getValue(file).asSequence().mapNotNull { PsiTreeUtil.getParentOfType(source?.findElementAt(it), ReferenceElement::class.java) }.filter { mention -> targets(mention).any(wanted::contains) }
+                places.getValue(file).asSequence().mapNotNull { PsiTreeUtil.getParentOfType(source?.findElementAt(it), ReferenceElement::class.java) }
             }
         }
 
@@ -110,7 +129,10 @@ class ProviderIndex : FileBasedIndexExtension<String, List<Int>>() {
             }
         }
         for (block in PsiTreeUtil.findChildrenOfType(content.psiFile, PsiElement::class.java)) when (block.elementType) {
-            BloodElements.LAYER -> add(LAYER, Implementations.contracts(block))
+            BloodElements.LAYER -> {
+                add(LAYER, Implementations.contracts(block))
+                parts(block)?.let { add(BUNDLE, it.children.toList()) }
+            }
             BloodElements.BLOCK -> if (block.firstChild.elementType === BloodTokens.LBRACE) {
                 if (block.parent.elementType === BloodElements.BUNDLE) add(BUNDLE, block.children.toList())
                 else if (isProvide(block)) add(PROVIDE, block.children.toList())
@@ -129,7 +151,11 @@ class ProviderIndex : FileBasedIndexExtension<String, List<Int>>() {
         /** Many services have a layer `Live`, so the service in front of it belongs to the key. Code can leave out only the namespace. */
         private fun key(name: String, owner: String): String = if (owner.firstOrNull()?.isUpperCase() == true) "$owner.$name" else name
 
-        fun key(target: NamedElement): String = key(target.name.orEmpty(), target.container.substringAfterLast('.'))
+        /** A namespace may start with a capital letter too, and code in it leaves that out. */
+        fun keys(target: NamedElement): Set<String> = target.name.orEmpty().let { setOf(it, key(it, target.container.substringAfterLast('.'))) }
+
+        /** The braces of `layer Host = { A, B }`. */
+        fun parts(layer: PsiElement): PsiElement? = layer.children.firstOrNull { it.elementType === BloodElements.BLOCK && it.firstChild.elementType === BloodTokens.LBRACE && back(it).elementType === BloodTokens.EQ }
 
         fun isProvide(block: PsiElement): Boolean = back(block).let { it.elementType === BloodTokens.KEYWORD && it!!.text == "provide" }
     }

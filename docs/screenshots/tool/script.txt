@@ -1,4 +1,5 @@
 # What Shot.java does, one line after the other. The window comes to the front for the list of completion, which needs the focus
+# Shows errors
 open main.blood
 # The standard library, the counts, and the compiler's first check
 wait 13000

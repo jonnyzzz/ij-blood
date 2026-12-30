@@ -91,6 +91,10 @@ class TestTreeTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() 
         run(stub(listed, report(cached("c.old", false), cached("c.new", true)))) { }
         assertNotSame(SourceRunMarkers.CACHED, icons()[0])
         assertSame(SourceRunMarkers.CACHED, icons()[1])
+        // As after the project is opened again
+        val saved = com.intellij.util.xmlb.XmlSerializer.serialize(project.service<CachedTests>().state)
+        val loaded = CachedTests().apply { loadState(com.intellij.util.xmlb.XmlSerializer.deserialize(saved, CachedTests.Saved::class.java)) }
+        assertEquals(listOf(false, true), listOf("c.old", "c.new").map { TestUrls.test(folder, it) in loaded })
     }
 
     fun testTree() {

@@ -23,6 +23,7 @@ import com.jonnyzzz.blood.psi.Kind
 import com.jonnyzzz.blood.psi.NamedElement
 import com.jonnyzzz.blood.psi.Providers
 import com.jonnyzzz.blood.psi.ReferenceElement
+import com.jonnyzzz.blood.psi.back
 import com.jonnyzzz.blood.psi.targets
 import com.jonnyzzz.blood.psi.title
 import javax.swing.Icon
@@ -37,18 +38,37 @@ object ProviderItems {
         val name = leaf.parent
         val meant = if (name is ReferenceElement) targets(name) else if (name is NamedElement && name.nameIdentifier === leaf) listOf(name) else emptyList()
         return meant.mapNotNull { target ->
-            if (target.kind != Kind.FUNCTION) target else Implementations.holder(target)?.takeIf { it.elementType === BloodElements.SERVICE } as? NamedElement
+            if (target.kind != Kind.FUNCTION) target
+            else Implementations.holder(target)?.takeIf { it.elementType === BloodElements.SERVICE } as? NamedElement
+                // `fn Users.first() needs { Users }` is outside of the service
+                ?: back(name).takeIf { it.elementType === BloodTokens.DOT }?.let { targets(back(it)) }?.firstOrNull { it.kind == Kind.SERVICE }
         }.filter { it.kind in PROVIDED }.distinct()
     }
 
-    fun find(subjects: List<NamedElement>, from: PsiElement): List<GotoRelatedItem> = subjects.flatMap { subject ->
-        val found = Providers.of(subject, from)
-        val name = title(subject)
-        val sites = if (found.isCut) "The first ${Providers.MAX_SITES} places that provide $name" else "Places that provide $name"
-        found.layers.map { Item(it, title(it), "Layers of $name", it.kind.icon) } + found.bundles.map { Item(it, title(it), "Bundles with $name", it.kind.icon) } + found.sites.map { site ->
-            val around = PsiTreeUtil.getParentOfType(site, NamedElement::class.java)
-            Item(site, (around?.let { if (it.kind == Kind.TEST) "test \"${it.name}\"" else title(it) } ?: site.containingFile.name) + ": " + shortened(site.parent.text), sites, around?.kind?.icon ?: AllIcons.Nodes.Services)
+    /** A layer may be for several services, and the IDE shows each target once. */
+    fun find(subjects: List<NamedElement>, from: PsiElement): List<GotoRelatedItem> {
+        val layers = LinkedHashMap<NamedElement, MutableList<String>>()
+        val bundles = LinkedHashMap<NamedElement, MutableList<String>>()
+        val sites = LinkedHashMap<PsiElement, Pair<ReferenceElement, MutableList<String>>>()
+        val cut = HashSet<String>()
+        for (subject in subjects) {
+            val found = Providers.of(subject, from)
+            val name = title(subject)
+            if (found.isCut) cut.add(name)
+            for (layer in found.layers) layers.getOrPut(layer) { ArrayList(1) }.add(name)
+            for (bundle in found.bundles) bundles.getOrPut(bundle) { ArrayList(1) }.add(name)
+            // `provide { A, B }` has another mention for each of them
+            for (site in found.sites) sites.getOrPut(site.parent) { site to ArrayList(1) }.second.add(name)
         }
+        val items = layers.map { (layer, names) -> Item(layer, title(layer), "Layers of ${names.joinToString()}", layer.kind.icon) } +
+            bundles.map { (bundle, names) -> Item(bundle, title(bundle), "Bundles with ${names.joinToString()}", Kind.BUNDLE.icon) } +
+            sites.values.map { (site, names) ->
+                val around = PsiTreeUtil.getParentOfType(site, NamedElement::class.java)
+                Item(site, (around?.let { if (it.kind == Kind.TEST) "test \"${it.name}\"" else title(it) } ?: site.containingFile.name) + ": " + shortened(site.parent.text),
+                    (if (names.any(cut::contains)) "Some of the places that provide " else "Places that provide ") + names.joinToString(), around?.kind?.icon ?: AllIcons.Nodes.Services)
+            }
+        // The list has a title above each run of the same group
+        return items.groupBy { it.group }.values.flatten()
     }
 
     private fun shortened(block: String): String = "provide " + block.replace(SPACES, " ").let { if (it.length > MAX_TEXT) it.take(MAX_TEXT) + "…" else it }
@@ -89,7 +109,7 @@ class ProviderMarkers : LineMarkerProvider {
             if (place.isValid) {
                 val items = Implementations.search(place) { ProviderItems.find(ProviderItems.subjects(place), place) }
                 when (items.size) {
-                    0 -> FileEditorManager.getInstance(place.project).selectedTextEditor?.let { HintManager.getInstance().showInformationHint(it, "Nothing in this project provides it") }
+                    0 -> FileEditorManager.getInstance(place.project).selectedTextEditor?.let { HintManager.getInstance().showInformationHint(it, "Found no layer or 'provide' for it in this project") }
                     1 -> items.single().navigate()
                     else -> getRelatedItemsPopup(items, "Providers").show(RelativePoint(event))
                 }

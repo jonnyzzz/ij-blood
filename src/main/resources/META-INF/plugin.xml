@@ -100,6 +100,7 @@
         <runLineMarkerContributor language="Blood" implementationClass="com.jonnyzzz.blood.run.SourceRunMarkers"/>
 
         <annotator language="Blood" implementationClass="com.jonnyzzz.blood.tool.CompilerErrors"/>
+        <highlightErrorFilter implementation="com.jonnyzzz.blood.tool.ParserErrors"/>
         <annotator language="Blood" implementationClass="com.jonnyzzz.blood.tool.LintWarnings"/>
         <additionalLibraryRootsProvider implementation="com.jonnyzzz.blood.tool.LibraryRoots"/>
         <postStartupActivity implementation="com.jonnyzzz.blood.tool.AddLibrary"/>

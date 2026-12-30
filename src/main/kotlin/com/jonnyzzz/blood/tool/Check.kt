@@ -3,6 +3,7 @@ package com.jonnyzzz.blood.tool
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
+import com.intellij.codeInsight.highlighting.HighlightErrorFilter
 import com.intellij.execution.ExecutionException
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.lang.annotation.AnnotationHolder
@@ -36,12 +37,14 @@ import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiComment
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.elementType
 import com.intellij.ui.EditorNotifications
+import com.jonnyzzz.blood.BloodElements
 import com.jonnyzzz.blood.BloodFile
 import com.jonnyzzz.blood.BloodFileType
 import com.jonnyzzz.blood.BloodLexer
@@ -129,8 +132,8 @@ data class Diagnostic(val message: String, val path: String, val line: Int, val 
  */
 @Service(Service.Level.PROJECT)
 class Checks(private val project: Project, private val scope: CoroutineScope) : Disposable {
-    /** The place moves along with the text. */
-    class Problem(val message: String, val place: RangeMarker)
+    /** The place moves along with the text. [stamp] is that of the text that was checked. */
+    class Problem(val message: String, val place: RangeMarker, val stamp: Long)
 
     /** From `blood lint`. */
     class Warning(val finding: Finding, val place: RangeMarker)
@@ -159,6 +162,7 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         EditorFactory.getInstance().eventMulticaster.addDocumentListener(object : DocumentListener {
             override fun documentChanged(event: DocumentEvent) {
                 val file = FileDocumentManager.getInstance().getFile(event.document) ?: return
+                if (file.fileType === BloodFileType) edited(file)
                 if (file.fileType === BloodFileType && canCheckCopy() && isShown(file)) typed(file)
             }
         }, this)
@@ -175,6 +179,48 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
     }
 
     private fun canCheckCopy() = slowInCopy < 2 && BloodSettings.instance.state.isCheckedWhileTyping && canCheck()
+
+    /** The file that was changed last, and when. */
+    @Volatile private var edit: Pair<VirtualFile, Long>? = null
+    @Volatile private var hasHidden = false
+    @Volatile private var calm: Job? = null
+
+    private fun edited(file: VirtualFile) {
+        edit = file to System.nanoTime()
+        calm?.cancel()
+        calm = scope.launch(Dispatchers.Default) {
+            delay(CALM + 50)
+            if (hasHidden) withContext(Dispatchers.EDT) {
+                hasHidden = false
+                refresh(file)
+            }
+        }
+    }
+
+    /**
+     * Whether someone writes the line with [range] right now. What is unfinished isn't wrong yet, and red would only distract. It shows
+     * after a moment without typing. A comment above a declaration goes on until the declaration, which may be what comes next. For a
+     * body with nothing in it yet, the compiler tells its first brace.
+     */
+    fun isBeingWritten(source: PsiFile, range: TextRange): Boolean {
+        val file = source.virtualFile ?: return false
+        val (edited, time) = edit ?: return false
+        if (edited != file || System.nanoTime() - time > CALM * 1_000_000) return false
+        val document = source.viewProvider.document ?: return false
+        val editor = FileEditorManager.getInstance(project).selectedTextEditor?.takeIf { it.document === document } ?: return false
+        val caret = editor.caretModel.offset
+        if (caret > document.textLength || range.endOffset > document.textLength) return false
+        val line = document.getLineNumber(caret)
+        var end = range.endOffset
+        val leaf = source.findElementAt(range.startOffset)
+        if (leaf.elementType === BloodTokens.LBRACE && leaf?.nextSibling.let { it is PsiWhiteSpace && it.nextSibling.elementType === BloodTokens.RBRACE }) end = maxOf(end, leaf!!.parent.textRange.endOffset)
+        // `match` has no value while its arms have none
+        if (leaf.elementType === BloodTokens.KEYWORD && leaf?.text == "match") generateSequence(leaf) { it.nextSibling }.take(MAX_HEAD).firstOrNull { it.elementType === BloodElements.BLOCK && it.firstChild.elementType === BloodTokens.LBRACE }
+            ?.let { end = maxOf(end, it.textRange.endOffset) }
+        val comment = leaf?.takeIf { it.elementType === BloodTokens.DOC_COMMENT }
+        if (comment != null) end = maxOf(end, generateSequence(comment) { PsiTreeUtil.nextLeaf(it) }.firstOrNull { it !is PsiWhiteSpace && it !is PsiComment && it.textLength > 0 }?.textRange?.startOffset ?: document.textLength)
+        return (line in document.getLineNumber(range.startOffset)..document.getLineNumber(end)).also { if (it) hasHidden = true }
+    }
 
     /** Checks the text of the editor once nobody has typed for a moment. */
     private fun typed(file: VirtualFile) {
@@ -195,7 +241,8 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         EditorNotifications.getInstance(project).updateAllNotifications()
     }
 
-    fun problems(file: VirtualFile): List<Problem> = problems[file].orEmpty()
+    /** An error of the syntax is about the text as it was, and stops all others. After a change, the parser says what is wrong until the next check. */
+    fun problems(file: VirtualFile): List<Problem> = problems[file].orEmpty().filter { !it.message.startsWith("syntax_error") || it.stamp == it.place.document.modificationStamp || !canCheckCopy() }
     fun warnings(file: VirtualFile): List<Warning> = warnings[file].orEmpty()
 
     fun forget(file: VirtualFile) {
@@ -300,7 +347,7 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
             // For another text, the places would be wrong. It has a check of its own
             if (!file.isValid || request.document.modificationStamp != request.stamp || !isShown(file)) return@readAction false
             val before = problems[file].orEmpty()
-            val now = found.mapNotNull { diagnostic -> diagnostic.range(request.document)?.let { Problem(diagnostic.message, request.document.createRangeMarker(it)) } }
+            val now = found.mapNotNull { diagnostic -> diagnostic.range(request.document)?.let { Problem(diagnostic.message, request.document.createRangeMarker(it), request.stamp) } }
             problems[file] = now
             before.forEach { it.place.dispose() }
             before.isNotEmpty() || now.isNotEmpty()
@@ -378,11 +425,25 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         /** Milliseconds without typing before a check. */
         const val PAUSE = 500L
 
+        /** Milliseconds without typing before the line with the caret shows its errors. */
+        const val CALM = 1_500L
+
+        /** Elements between `match` and its arms. */
+        const val MAX_HEAD = 200
+
         /** Nanoseconds. Errors that come later than this are no help while typing, and such checks take gigabytes of memory. */
         const val SLOW_IN_COPY = 3_000_000_000
 
         /** Nobody reads more, and the IDE gets slow with thousands of errors in one place. */
         const val MAX_SHOWN = 500
+    }
+}
+
+/** The parser's errors, but not at once where someone writes. */
+class ParserErrors : HighlightErrorFilter() {
+    override fun shouldHighlightErrorElement(element: PsiErrorElement): Boolean {
+        val file = element.containingFile as? BloodFile ?: return true
+        return !element.project.service<Checks>().isBeingWritten(file, element.textRange)
     }
 }
 
@@ -392,13 +453,16 @@ class CompilerErrors : Annotator {
         if (element !is BloodFile || holder.isBatchMode) return
         val file = element.virtualFile ?: return
         val told = HashSet<String>()
-        for (problem in element.project.service<Checks>().problems(file)) {
+        val checks = element.project.service<Checks>()
+        for (problem in checks.problems(file)) {
             val place = problem.place
             if (!place.isValid || place.startOffset == place.endOffset || place.endOffset > element.textLength) continue
             if (problem.message.startsWith("syntax_error") && isTyped(element, place.startOffset)) continue
             val fix = AddEffect.of(problem.message, element) { place.takeIf { it.isValid }?.startOffset }
-            for (other in fix?.let { AddEffect.others(it, element) }.orEmpty()) if (told.add(other.message)) holder.newAnnotation(HighlightSeverity.ERROR, other.message).range(other.range).withFix(other.fix).create()
-            val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(fix?.range(element) ?: UnknownNames.range(problem.message, element, place.startOffset) ?: named(element, place) ?: place.textRange)
+            for (other in fix?.let { AddEffect.others(it, element) }.orEmpty()) if (!checks.isBeingWritten(element, other.range) && told.add(other.message)) holder.newAnnotation(HighlightSeverity.ERROR, other.message).range(other.range).withFix(other.fix).create()
+            val range = fix?.range(element) ?: UnknownNames.range(problem.message, element, place.startOffset) ?: named(element, place) ?: place.textRange
+            if (checks.isBeingWritten(element, range)) continue
+            val shown = holder.newAnnotation(HighlightSeverity.ERROR, problem.message).range(range)
             fix?.let(shown::withFix)
             for (other in CodeFixes.of(problem.message) { place.takeIf { it.isValid }?.startOffset }) if (other.isAvailable(element.project, null, element)) shown.withFix(other)
             for (name in UnknownNames.suggested(problem.message)) shown.withFix(UseName(problem.message, name) { place.takeIf { it.isValid }?.startOffset })

@@ -8,6 +8,9 @@ script, and set DEMO to the folder of another project. It prints what the script
 
 Only for macOS, and with Blood installed. Settings and the project are in a new temporary folder, so an installed IDE isn't
 affected. The IDE's window has to stay in sight.
+
+A recording is thrown away if the IDE's log has an error, since the IDE shows that in its corner, or if code is red in it. A script that
+is about errors in the code says so in a line `# Shows errors`.
 """
 import os
 import pathlib
@@ -63,6 +66,14 @@ def main():
                 if f"IDEA_PROPERTIES={temp}/" in line and "MacOS/idea" in line: os.kill(int(line.split()[0]), signal.SIGTERM)
     if not (out / "done").exists():
         sys.exit(f"It failed: {(out / 'failed').read_text() if (out / 'failed').exists() else 'no answer'}. See {temp}/log/idea.log")
+    said = (out / "said.txt").read_text() if (out / "said.txt").exists() else ""
+    print(said, end="")
+    errors = [line for line in (temp / "log/idea.log").read_text(errors="replace").splitlines() if " ERROR " in line or " SEVERE " in line]
+    print(f"Errors in the log: {len(errors)}", *errors[:5], sep="\n")
+    print(f"The log is {temp}/log/idea.log")
+    red = [line for line in said.splitlines() if line.startswith("red at ") and not line.endswith(" none")]
+    if any(out.glob("frame*.png")) and (errors or red and "# Shows errors" not in script.read_text().splitlines()):
+        sys.exit("It failed: no demo may show " + ("an error of the IDE" if errors else "red code"))
     pictures.mkdir(parents=True, exist_ok=True)
     for picture in out.glob("*.png"):
         if not picture.name.startswith("frame"): shutil.copy(picture, pictures)
@@ -71,10 +82,7 @@ def main():
         # The recording of a feature has the name of its script, and needs no MP4
         name = "video" if script.stem == "script" else script.stem
         subprocess.run(["swift", here / "video.swift", out, pictures / f"{name}.gif", (pictures if name == "video" else out) / f"{name}.mp4"], check=True)
-    if (out / "said.txt").exists(): print((out / "said.txt").read_text(), end="")
-    errors = [line for line in (temp / "log/idea.log").read_text(errors="replace").splitlines() if " ERROR " in line or " SEVERE " in line]
-    print(f"Errors in the log: {len(errors)}", *errors[:5], sep="\n")
-    print(f"The pictures are in {pictures}. The log is {temp}/log/idea.log")
+    print(f"The pictures are in {pictures}")
 
 
 main()

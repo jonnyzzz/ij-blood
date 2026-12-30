@@ -5,7 +5,11 @@ import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import com.intellij.execution.configurations.RunProfileState
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.components.PersistentStateComponent
 import com.intellij.openapi.components.Service
+import com.intellij.openapi.components.State
+import com.intellij.openapi.components.Storage
+import com.intellij.openapi.components.StoragePathMacros
 import java.util.concurrent.ConcurrentHashMap
 
 /** The tree of tests. The IDE has it in a plugin of its own, so nothing else may use its classes. */
@@ -28,8 +32,20 @@ object TestUrls {
 
 /** The tests whose last result is from Blood's cache, by their URLs. The IDE remembers only how a test ended. */
 @Service(Service.Level.PROJECT)
-class CachedTests {
+@State(name = "BloodCachedTests", storages = [Storage(StoragePathMacros.CACHE_FILE)])
+class CachedTests : PersistentStateComponent<CachedTests.Saved> {
+    class Saved {
+        var urls: MutableList<String> = ArrayList()
+    }
+
     private val urls = ConcurrentHashMap.newKeySet<String>()
+
+    override fun getState(): Saved = Saved().also { it.urls.addAll(urls.sorted()) }
+
+    override fun loadState(state: Saved) {
+        urls.clear()
+        urls.addAll(state.urls)
+    }
 
     operator fun contains(url: String): Boolean = url in urls
 
@@ -39,7 +55,7 @@ class CachedTests {
 }
 
 /** What `blood test --json` says. It is a single object, so there is none before the last test has ended. */
-class TestReport(val tests: List<Test>, val refusals: List<String>, val exitCode: Int) {
+class TestReport(val tests: List<Test>, val refusals: List<String>, val exitCode: Int, val executed: Int? = null) {
     /** [name] has the namespace in front, and [result] is `null` for a test that didn't run. */
     class Test(val name: String, val result: Result?)
 
@@ -77,7 +93,7 @@ class TestReport(val tests: List<Test>, val refusals: List<String>, val exitCode
                 // Those of a test are with the test
                 val refusals = report.getAsJsonArray("refusals")?.map { it.asJsonObject }.orEmpty().filter { it.string("name") !in names }
                     .map { if (it.string("name") == "request") it.string("why") else "${it.string("name")}: ${it.string("why")}" }
-                TestReport(tests, refusals, report["exit_code"]?.asInt ?: 0)
+                TestReport(tests, refusals, report["exit_code"]?.asInt ?: 0, report["executed"]?.asInt)
             }
         } catch (_: JsonParseException) {
             null

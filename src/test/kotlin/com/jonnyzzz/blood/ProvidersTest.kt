@@ -74,6 +74,40 @@ class ProvidersTest : BasePlatformTestCase() {
         }
     }
 
+    /** As `std.sys.Host` is written. */
+    fun testLayerOfLayers() {
+        myFixture.configureByText("h.blood", "namespace h\nservice S { fn f() }\nlayer L: S { fn f() { } }\npub layer Host = { L }\nbundle More = { Host }\nfn g() needs { <caret>S } { }\ntest \"t\" { provide { Host } { g() } }")
+        assertEquals(listOf("Layers of S|L|h.blood:3", "Bundles with S|Host|h.blood:4", "Bundles with S|More|h.blood:5", "Places that provide S|test \"t\": provide { Host }|h.blood:7"), at())
+    }
+
+    /** The IDE shows each target only once, so it has to say all that it is for. */
+    fun testSeveralServices() {
+        myFixture.configureByText("m.blood", "namespace m\nservice A { fn a() }\nservice B { fn b() }\nlayer Both: A, B { fn a() { } fn b() { } }\nlayer OnlyB: B { fn b() { } }\nfn g() ne<caret>eds { A, B } { }\ntest \"t\" { provide { Both } { g() } }\ntest \"u\" { provide { A, OnlyB } { g() } }")
+        assertEquals(
+            listOf("Layers of A, B|Both|m.blood:4", "Layers of B|OnlyB|m.blood:5", "Places that provide A, B|test \"t\": provide { Both }|m.blood:7", "Places that provide A, B|test \"u\": provide { A, OnlyB }|m.blood:8"), at(),
+        )
+    }
+
+    /** `A = Both` gives nothing for `B`. */
+    fun testLayerForOneOfItsServices() {
+        val code = "namespace m\nservice A { fn a() }\nservice B { fn b() }\nlayer Both: A, B { fn a() { } fn b() { } }\nlayer OnlyB: B { fn b() { } }\nfn g() needs { %s } { }\ntest \"t\" { provide { A = m.Both } { } }\ntest \"u\" { provide { A = Both, B = OnlyB } { } }\ntest \"v\" { provide { Both } { } }"
+        fun sites() = at().filter { it.startsWith("Places") }.map { it.substringAfter('"').substringBefore('"') }
+        myFixture.configureByText("m.blood", code.format("<caret>A"))
+        assertEquals(listOf("t", "u", "v"), sites())
+        myFixture.configureByText("m.blood", code.format("<caret>B"))
+        assertEquals(listOf("u", "v"), sites())
+    }
+
+    fun testNamespaceWithCapitalLetter() {
+        myFixture.configureByText("s.blood", "namespace app.Sub\nservice S { fn f() }\nlayer L: S { fn f() { } }\nfn g() needs { <caret>S } { }\ntest \"t\" { provide { L } { g() } }")
+        assertEquals(listOf("Layers of S|L|s.blood:3", "Places that provide S|test \"t\": provide { L }|s.blood:5"), at())
+    }
+
+    fun testFunctionOutsideOfService() {
+        myFixture.configureByText("o.blood", "namespace o\nservice S { fn f() }\nlayer L: S { fn f() { } }\npub fn S.twice() needs { S } { S.f() }\nfn g() needs { S } { S.twi<caret>ce() }")
+        assertEquals(listOf("Layers of S|L|o.blood:3"), at())
+    }
+
     fun testLayersThatStandForEachOther() {
         myFixture.configureByText("loop.blood", "namespace l\nservice S { fn f() }\nlayer L: S { fn f() { } }\nbundle A = { B, L }\nbundle B = { A }\nfn g() needs { <caret>S } { }")
         assertEquals(listOf("L", "A", "B"), at().map { it.split('|')[1] })
@@ -97,7 +131,7 @@ class ProvidersTest : BasePlatformTestCase() {
         val found = at().filter { "places" in it }
         assertTrue("${(System.nanoTime() - start) / 1_000_000} ms", System.nanoTime() - start < 10_000_000_000)
         assertEquals(200, found.size)
-        assertTrue(found.all { it.startsWith("The first 200 places that provide Users|") })
+        assertTrue(found.all { it.startsWith("Some of the places that provide Users|") })
         // The nearest come first
         assertTrue(found.first(), found.first().endsWith("use.blood:4"))
     }

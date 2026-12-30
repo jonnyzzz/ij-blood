@@ -1,0 +1,48 @@
+# A template, types in gray, and a dependency in package.blood: typing.gif
+size 1000 520 2
+open package.blood
+smart
+wait 3000
+open cart.blood
+wait 9000
+hide Project
+end
+top 60
+focus
+active
+record
+wait 1000
+type \npub fn Discount.label(discount: Discount) -> str {\ndiscount.match
+wait 900
+close
+action ExpandLiveTemplateByTab
+wait 1500
+caret .None => |{}
+delete {}
+type "full price"
+caret .Percent { value } => |{}
+delete {}
+type "$value% off"
+caret .Coupon { code, cents } => |{}
+delete {}
+type "coupon $code"
+wait 2500
+open package.blood
+caret     entry: "shop.main"|
+focus
+type \ndep
+wait 900
+complete
+wait 1200
+action EditorChooseLookupItem
+wait 700
+type yam
+wait 900
+complete
+wait 1500
+action EditorChooseLookupItem
+wait 2500
+stop
+has cart.blood .Percent { value } => "$value% off"
+has cart.blood .Coupon { code, cents } => "coupon $code"
+has package.blood deps: [Dep { name: "yaml", source: .Blood }]
