@@ -51,7 +51,7 @@ class Place(val file: VirtualFile, val declaration: Declaration) {
 /** Where each file declares each name, by the name, by the whole path, and by the path of what has it. */
 class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
     override fun getName(): ID<String, List<Declaration>> = NAME
-    override fun getVersion(): Int = 6
+    override fun getVersion(): Int = 7
     override fun dependsOnFileContent(): Boolean = true
     override fun getInputFilter(): FileBasedIndex.InputFilter = DefaultFileTypeSpecificInputFilter(BloodFileType)
     override fun getKeyDescriptor(): KeyDescriptor<String> = EnumeratorStringDescriptor.INSTANCE
@@ -80,6 +80,8 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
             if (element.kind.isLocal) continue
             val name = element.name?.takeIf { it.length < MAX_NAME } ?: continue
             val isInImpl = element.parent?.parent.elementType === BloodElements.IMPL
+            // Each declaration has it in its value and in its keys
+            if (element.container.length > MAX_CONTAINER) continue
             val declaration = Declaration(name, element.textOffset, element.kind, element.container, element.attribute("prelude") != null, isInImpl)
             fun add(key: String) {
                 found.getOrPut(key) { ArrayList(1) }.add(declaration)
@@ -112,6 +114,7 @@ class DeclarationIndex : FileBasedIndexExtension<String, List<Declaration>>() {
         private const val TESTS = "#"
         private const val SERVICES = "%"
         private const val MAX_NAME = 500
+        private const val MAX_CONTAINER = 2_000
 
         private fun places(key: String, scope: GlobalSearchScope, accepts: (Declaration) -> Boolean): List<Place> {
             val places = mutableListOf<Place>()

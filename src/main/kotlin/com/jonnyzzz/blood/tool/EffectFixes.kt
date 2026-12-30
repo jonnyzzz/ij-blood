@@ -1,6 +1,7 @@
 package com.jonnyzzz.blood.tool
 
 import com.intellij.codeInsight.intention.IntentionAction
+import com.intellij.codeInsight.intention.PriorityAction
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.TextRange
@@ -33,7 +34,10 @@ class Other(val message: String, val range: TextRange, val fix: AddEffect)
  *
  * @property callee the call that fails, if it has no `?` yet
  */
-class AddEffect(private val clause: String, private val names: List<String>, private val callee: String?, private val offset: () -> Int?) : IntentionAction {
+class AddEffect(private val clause: String, private val names: List<String>, private val callee: String?, private val offset: () -> Int?) : IntentionAction, PriorityAction {
+    /** Most errors are passed on, so this is above `try` and `catch`. */
+    override fun getPriority(): PriorityAction.Priority = PriorityAction.Priority.HIGH
+
 
     override fun getText(): String {
         val what = names.joinToString { "'${it.substringAfterLast('.')}'" }

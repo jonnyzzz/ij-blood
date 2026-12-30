@@ -157,7 +157,17 @@ class ImplementTrait : IntentionAction {
             val own = type?.let(::parameters).orEmpty()
             val bounds = if (own.isEmpty()) "" else {
                 val open = generateSequence(type!!.firstChild) { it.nextSibling }.first { it.elementType === BloodTokens.LT }
-                Signatures.text(generateSequence(open) { it.nextSibling }.takeWhile { it.elementType !== BloodTokens.GT }.toList(), trait, emptyMap()) + ">"
+                // `T: Eq<u8>>` ends with one sign
+                var angles = 0
+                val end = generateSequence(open) { it.nextSibling }.first {
+                    when (it.elementType) {
+                        BloodTokens.LT -> angles++
+                        BloodTokens.GT -> angles--
+                        BloodTokens.GT_GT -> angles -= 2
+                    }
+                    angles <= 0 || it.nextSibling == null
+                }
+                Signatures.text(generateSequence(open) { it.nextSibling }.takeWhile { it !== end }.toList(), trait, emptyMap()) + end.text
             }
             val name = if (type == null) choice.name else Signatures.shortest(type, trait)
             fun arguments(parameters: List<NamedElement>) = if (parameters.isEmpty()) "" else parameters.joinToString(", ", "<", ">") { it.name.orEmpty() }

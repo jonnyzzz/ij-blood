@@ -84,7 +84,7 @@ class ChangeSignature : ChangeSignatureHandler {
         val (declared, problem) = compute(project) { declared(function) }
         if (declared == null) return refuse(problem.orEmpty())
         if (!CommonRefactoringUtil.checkReadOnlyStatus(project, declared)) return
-        val parameters = compute(project) { Types.parameters(declared).mapIndexed { index, parameter -> NewParameter(index, parameter.text) } }
+        val parameters = compute(project) { Types.parameters(declared).mapIndexed { index, parameter -> NewParameter(index, parameter.source) } }
         val dialog = Dialog(project, declared, parameters)
         if (dialog.showAndGet() && dialog.parameters != parameters) ChangeSignatureProcessor(project, declared, dialog.parameters).run()
     }
@@ -196,14 +196,21 @@ class ChangeSignature : ChangeSignatureHandler {
     }
 }
 
+/** The IDE puts all usages into a set, and theirs would have the same hash in one file. */
+private open class PlacedUsage(element: PsiElement) : UsageInfo(element) {
+    private val start = element.textRange.startOffset
+    override fun equals(other: Any?): Boolean = super.equals(other)
+    override fun hashCode(): Int = start
+}
+
 /** A mention of a function: [isMethod] is for the `f` of `a.f(..)`. */
-private class CallUsage(mention: ReferenceElement, val isMethod: Boolean) : UsageInfo(mention)
+private class CallUsage(mention: ReferenceElement, val isMethod: Boolean) : PlacedUsage(mention)
 
 /** A function with that signature. */
-private class SignatureUsage(function: NamedElement) : UsageInfo(function)
+private class SignatureUsage(function: NamedElement) : PlacedUsage(function)
 
 /** A mention of the parameter with the index [parameter] in [function]. */
-private class ParameterUsage(mention: PsiElement, val function: NamedElement, val parameter: Int) : UsageInfo(mention)
+private class ParameterUsage(mention: PsiElement, val function: NamedElement, val parameter: Int) : PlacedUsage(mention)
 
 internal class ChangeSignatureProcessor(project: Project, private val function: NamedElement, private val parameters: List<NewParameter>) : BaseRefactoringProcessor(project) {
     private val before = Types.parameters(function)
@@ -283,9 +290,12 @@ internal class ChangeSignatureProcessor(project: Project, private val function: 
         val text = mention.containingFile.viewProvider.contents
         given.forEachIndexed { index, range ->
             // Names and numbers do nothing
-            if (index + first !in kept && brackets!!.children.any { range.contains(it.textRange) && it !is ReferenceElement && it.elementType !== BloodElements.STRING_LITERAL }) conflicts.putValue(mention, "'${range.subSequence(text)}' may do something, and would be removed")
+            if (index + first !in kept && brackets!!.children.any { range.contains(it.textRange) && it !is ReferenceElement && !isText(it) }) conflicts.putValue(mention, "'${range.subSequence(text)}' may do something, and would be removed")
         }
     }
+
+    /** A text without `${f()}`, and without a tag in front, which is a call. */
+    private fun isText(part: PsiElement) = part.elementType === BloodElements.STRING_LITERAL && part.prevSibling !is ReferenceElement && PsiTreeUtil.collectElements(part) { it.elementType === BloodTokens.HOLE_OPEN }.isEmpty()
 
     /** The `{ x => .. }` behind the call of [mention]. */
     private fun closure(mention: PsiElement, brackets: PsiElement?): PsiElement? =
@@ -300,12 +310,21 @@ internal class ChangeSignatureProcessor(project: Project, private val function: 
     private class Editing(private val source: CharSequence, edits: List<Edit>) {
         private val edits = edits.sortedWith(compareBy({ it.range.startOffset }, { -it.range.endOffset }))
 
-        /** The text of [range] with the edits in it, apart from [except]. */
-        fun text(range: TextRange, except: Edit? = null): String {
+        /** Those that are in no other one. */
+        fun outer(): List<Edit> {
+            var end = 0
+            return edits.filter { edit -> (edit.range.startOffset >= end).also { if (it) end = edit.range.endOffset } }
+        }
+
+        /** The text of [range] with the edits in it. */
+        fun text(range: TextRange): String {
             val text = StringBuilder()
             var at = range.startOffset
-            for (edit in edits) {
-                if (edit === except || edit.range.startOffset < at || edit.range.endOffset > range.endOffset) continue
+            val first = edits.binarySearch { if (it.range.startOffset < at) -1 else 1 }.let { -it - 1 }
+            for (index in first until edits.size) {
+                val edit = edits[index]
+                if (edit.range.startOffset >= range.endOffset) break
+                if (edit.range.startOffset < at || edit.range.endOffset > range.endOffset) continue
                 text.append(source, at, edit.range.startOffset).append(edit.text(this))
                 at = edit.range.endOffset
             }
@@ -320,7 +339,13 @@ internal class ChangeSignatureProcessor(project: Project, private val function: 
             val edit = when (usage) {
                 is SignatureUsage -> declaration(element as NamedElement)
                 is CallUsage -> call(element as ReferenceElement, usage.isMethod)
-                is ParameterUsage -> Edit(element.textRange) { nameOf(kept.getValue(usage.parameter)).orEmpty().let { if (element is ReferenceElement && isShorthand(element)) "${element.text}: $it" else it } }
+                is ParameterUsage -> {
+                    val name = parsed[kept.getValue(usage.parameter)].first?.name?.nameIdentifier?.text.orEmpty()
+                    // `$r#if` in a text would be the variable `r`
+                    val sign = element.prevSibling?.takeIf { it.elementType === BloodTokens.HOLE_NAME && name.startsWith("r#") }
+                    if (sign != null) Edit(sign.textRange.union(element.textRange)) { "\${$name}" }
+                    else Edit(element.textRange) { if (element is ReferenceElement && isShorthand(element)) "${element.text}: $name" else name }
+                }
                 else -> null
             } ?: continue
             edits.getOrPut(element.containingFile) { ArrayList() }.add(edit)
@@ -330,7 +355,7 @@ internal class ChangeSignatureProcessor(project: Project, private val function: 
             val document = file.viewProvider.document ?: continue
             val source = document.immutableCharSequence
             val editing = Editing(source, all)
-            val whole = all.filter { edit -> all.none { it !== edit && it.range.contains(edit.range) && it.range != edit.range } }.map { it.range to it.text(editing) }
+            val whole = editing.outer().map { it.range to it.text(editing) }
             for ((range, text) in whole.sortedByDescending { it.first.startOffset }) if (!range.subSequence(source).contentEquals(text)) document.replaceString(range.startOffset, range.endOffset, text)
             documents.commitDocument(document)
         }
@@ -345,7 +370,7 @@ internal class ChangeSignatureProcessor(project: Project, private val function: 
         return Edit(brackets.textRange) { editing ->
             list(brackets, own.map { it.range }, parameters.mapIndexed { index, parameter ->
                 val old = parameter.old
-                if (old != null && parameter.text == before[old].text) editing.text(own[old].range) else {
+                if (old != null && parameter.text == before[old].source) editing.text(own[old].range) else {
                     val new = parsed[index].first!!
                     val isOther = old != null && own[old].name?.name != names[old]
                     val text = if (hasDefaults || new.equals == null) parameter.text else parameter.text.substring(0, new.equals.textRange.startOffset - new.range.startOffset).trimEnd()
@@ -372,6 +397,8 @@ internal class ChangeSignatureProcessor(project: Project, private val function: 
                 when {
                     old == null -> parameter.value.ifEmpty { null } to index
                     old - first < given.size -> editing.text(given[old - first]) to index
+                    // What the calls relied on is gone
+                    parsed[index].first!!.equals == null -> default(before[old]) to index
                     else -> null to index
                 }
             }

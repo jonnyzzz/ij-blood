@@ -194,6 +194,39 @@ class CheckTest : CodeInsightFixtureTestCase<EmptyModuleFixtureBuilder<*>>() {
         assertEmpty(project.service<Checks>().problems(myFixture.file.virtualFile))
     }
 
+    /** A check of an old text would keep the new one waiting. */
+    fun testStopsOldCheck() {
+        if (SystemInfo.isWindows) return
+        BloodSettings.instance.state.isCheckedWhileTyping = true
+        val folder = myFixture.tempDirPath
+        stub("grep -q old sub/a.blood || exit 0; echo $$ > '$folder/pid'; exec sleep 50")
+        open()
+        PlatformTestUtil.waitWithEventsDispatching("The first check didn't end", { !project.service<Checks>().isBusy }, 20)
+        WriteCommandAction.runWriteCommandAction(project) { myFixture.editor.document.insertString(0, "// old\n") }
+        shown()
+        PlatformTestUtil.waitWithEventsDispatching("No check of the old text", { Files.exists(Path.of(folder, "pid")) && Files.readString(Path.of(folder, "pid")).isNotBlank() }, 20)
+        val old = ProcessHandle.of(Files.readString(Path.of(folder, "pid")).trim().toLong()).get()
+        WriteCommandAction.runWriteCommandAction(project) { myFixture.editor.document.setText("namespace p\n") }
+        shown()
+        PlatformTestUtil.waitWithEventsDispatching("The old check still runs", { !old.isAlive && !project.service<Checks>().isBusy }, 10)
+    }
+
+    /** What one package lacks is no reason for another. */
+    fun testRefusalOfOnePackage() {
+        if (SystemInfo.isWindows) return
+        stub("""case "${'$'}PWD" in */sub) exit 0;; esac; printf '%s' '{"ok":false,"error":"workspace_refused","message":"package.lock: it is old"}'; exit 1""")
+        myFixture.addFileToProject("sub/package.blood", "Package { name: \"q\" }")
+        val inner = myFixture.addFileToProject("sub/b.blood", "namespace q\n").virtualFile
+        val outer = myFixture.addFileToProject("a.blood", "namespace p\n").virtualFile
+        val checks = project.service<Checks>()
+        for (file in listOf(outer, inner)) {
+            myFixture.configureFromExistingVirtualFile(file)
+            PlatformTestUtil.waitWithEventsDispatching("It isn't checked", { !checks.isBusy }, 20)
+        }
+        assertEquals("package.lock: it is old", checks.refusal(outer.parent)?.message)
+        assertNull(checks.refusal(inner.parent))
+    }
+
     fun testTurnedOffWhileWaiting() {
         if (SystemInfo.isWindows) return
         try {

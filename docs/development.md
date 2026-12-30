@@ -158,6 +158,7 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | Other fixes, with the messages of Blood 0.0.26 | `CodeFixesTest` |
 | Types in gray, templates and unfinished words | `TypingHelpTest` |
 | `package.blood`, and why Blood refuses a package | `PackageFileTest` |
+| What an audit of the whole code has found: order of calls, scopes, signatures, huge lists | `AuditTest` |
 | Unknown names, with the messages of Blood 0.0.26 | `UnknownNamesTest` |
 | Run icons, links, and reading what `blood` prints | `ToolTest` |
 | The tree of tests, with a script in place of `blood` | `TestTreeTest` |

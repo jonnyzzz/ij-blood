@@ -219,8 +219,9 @@ object Types {
     /** Where the type starts that a function returns. */
     fun result(function: PsiElement): PsiElement? = next(function.node.findChildByType(BloodTokens.ARROW)?.psi)
 
-    /** A parameter with the [text] that it is written with, from [first] to [last], and where its [type] starts, which `self` has none of. The [equals] is in front of its default value. */
-    internal class Parameter(val text: String, val type: PsiElement?, val first: PsiElement, val last: PsiElement, val equals: PsiElement?) {
+    /** A parameter as it is written in the [source], and on one line as [text], from [first] to [last], and where its [type] starts, which `self` has none of. The [equals] is in front of its default value. */
+    internal class Parameter(val source: String, val type: PsiElement?, val first: PsiElement, val last: PsiElement, val equals: PsiElement?) {
+        val text: String get() = source.replace(GAP, " ")
         val range: TextRange get() = TextRange(first.textRange.startOffset, last.textRange.endOffset)
         val name: NamedElement? get() = generateSequence(first) { next(it) }.takeWhile { it !== type }.firstNotNullOfOrNull { part -> part as? NamedElement ?: PsiTreeUtil.findChildOfType(part, NamedElement::class.java) }
     }
@@ -228,6 +229,7 @@ object Types {
     internal fun parameters(function: PsiElement): List<Parameter> {
         val brackets = function.children.firstOrNull { it.elementType === BloodElements.PARAMETERS } ?: return emptyList()
         val parameters = ArrayList<Parameter>()
+        val code = brackets.text
         var start: PsiElement? = null
         var end: PsiElement? = null
         var type: PsiElement? = null
@@ -236,8 +238,8 @@ object Types {
         var isInDefault = false
         var equals: PsiElement? = null
         fun add() {
-            val text = start?.let { brackets.text.substring(it.startOffsetInParent, end!!.startOffsetInParent + end!!.textLength) } ?: return
-            parameters.add(Parameter(text.replace(GAP, " "), type, start!!, end!!, equals))
+            val source = start?.let { code.substring(it.startOffsetInParent, end!!.startOffsetInParent + end!!.textLength) } ?: return
+            parameters.add(Parameter(source, type, start!!, end!!, equals))
             start = null
             type = null
             equals = null
@@ -528,8 +530,8 @@ object Types {
 
     /** Where the values in [brackets] are. */
     internal fun arguments(brackets: PsiElement): List<TextRange> {
-        val ends = commas(brackets) + brackets.lastChild
-        return values(brackets).map { value -> TextRange(value.textRange.startOffset, back(ends.first { it.textRange.startOffset > value.textRange.startOffset })!!.textRange.endOffset) }
+        val signs = listOf(brackets.firstChild) + commas(brackets) + brackets.lastChild
+        return signs.zipWithNext { before, behind -> next(before)?.takeIf { it !== behind }?.let { TextRange(it.textRange.startOffset, back(behind)!!.textRange.endOffset) } }.filterNotNull()
     }
 
     /** The commas between the values in [brackets], and not those of `f<A, B>(..)` or `|a, b| a + b`. */
@@ -667,7 +669,7 @@ object Types {
     private fun argument(brackets: PsiElement, first: PsiElement): BloodType? {
         val callee = callee(brackets) ?: return null
         val target = targets(callee).singleOrNull() ?: return null
-        val index = parts(next(brackets.firstChild)).indexOf(first)
+        val index = values(brackets).indexOf(first)
         if (target.kind != Kind.FUNCTION) return at(annotation(BloodScope.fields(target).getOrNull(index) ?: return null))
         return at(parameterTypes(target).getOrNull(if (isMethod(callee)) index + 1 else index) ?: return null, known(target, callee, 0))
     }

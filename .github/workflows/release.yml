@@ -74,11 +74,14 @@ jobs:
         run: |
           gh api -H "Accept: application/vnd.github.raw" "repos/$GH_REPO/contents/RELEASE_NOTES.md?ref=$GITHUB_SHA" | tail -n +2 > notes.md
       # The repository's releases are immutable: once one is published, its files and its tag are final. So check a draft first
+      - name: Check that nobody has made this release
+        run: |
+          # The version was free when the build started. A draft has no tag, and the last step would delete it
+          if [ -n "$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2> /dev/null || true)" ]; then echo "::error::There is a release or a draft $VERSION already"; exit 1; fi
+          if git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY" "refs/tags/v$VERSION"; then echo "::error::There is a tag v$VERSION already"; exit 1; fi
       - name: Create a draft of the release
         id: create
         run: |
-          # The version was free when the build started
-          if git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY" "refs/tags/v$VERSION"; then echo "::error::There is a tag v$VERSION already"; exit 1; fi
           gh release create "v$VERSION" "dist/ij-blood-$VERSION.zip" plugin/ij-blood/{EULA,LICENSE,NOTICE}.md \
             --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md --draft
       - name: Check that the draft has all files

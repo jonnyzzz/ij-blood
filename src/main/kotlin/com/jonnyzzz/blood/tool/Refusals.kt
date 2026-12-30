@@ -47,8 +47,8 @@ class RefusalBanner : EditorNotificationProvider {
     override fun collectNotificationData(project: Project, file: VirtualFile): Function<in FileEditor, out JComponent?>? {
         if (file.fileType !== BloodFileType) return null
         val checks = project.service<Checks>()
-        val refusal = checks.refusal ?: return null
         val root = Toolchain.root(file) ?: return null
+        val refusal = checks.refusal(root) ?: return null
         // It is underlined there
         val source = refusal.path?.let { if (it.endsWith("workspace.blood")) Toolchain.workspace(root)?.findChild("workspace.blood") else root.findChild("package.blood") }
         if (source == file) return null

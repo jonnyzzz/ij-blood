@@ -191,6 +191,7 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
             else -> results.joinToString(prefix = "(", postfix = ")")
         }
         if (!isEnd && (results + listOfNotNull(value)).any(::isBorrowed)) refuse(BORROWED)
+        if ((given.map { it.type } + listOfNotNull(result)).any(SELF::containsMatchIn)) refuse("'Self' means nothing outside of ${owner.container.substringAfterLast('.')}")
         val needs = needs()
         val fails = fails()
         val types = parametersOfOwner(given.map { it.type } + listOfNotNull(result))
@@ -578,6 +579,7 @@ private class Extractor(private val file: BloodFile, selected: TextRange) {
     }
 
     private companion object {
+        val SELF = Regex("\\bSelf\\b")
         const val SELECT = "Select whole statements or a whole expression"
         const val BORROWED = "The value may be a part of something that the new function only borrows"
         const val MAX_DEPTH = 10

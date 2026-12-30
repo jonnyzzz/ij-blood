@@ -185,13 +185,13 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         }
     }
 
-    /** Why `blood` checked nothing the last time, or `null`. */
-    @Volatile var refusal: Refusal? = null
-        private set
+    /** Why `blood` checked nothing the last time, by the folders of the packages. */
+    private val refusals = ConcurrentHashMap<Path, Refusal>()
 
-    private fun refused(now: Refusal?) {
-        if (refusal == now) return
-        refusal = now
+    fun refusal(root: VirtualFile): Refusal? = if (root.isInLocalFileSystem) refusals[root.toNioPath()] else null
+
+    private fun refused(folder: Path, now: Refusal?) {
+        if ((if (now == null) refusals.remove(folder) else refusals.put(folder, now)) == now) return
         EditorNotifications.getInstance(project).updateAllNotifications()
     }
 
@@ -217,7 +217,10 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         isTooSlow = false
         slowInCopy = 0
         lintTime = 0
-        if (!canCheck()) refused(null)
+        if (!canCheck()) {
+            refusals.clear()
+            EditorNotifications.getInstance(project).updateAllNotifications()
+        }
         val files = FileEditorManager.getInstance(project).openFiles.filter { it.fileType === BloodFileType }
         if (!BloodSettings.instance.state.isLinted) warnings.keys.toList().forEach(::forgetWarnings)
         if (BloodSettings.instance.state.isCheckedOnSave) {
@@ -262,14 +265,14 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         val request = (if (isTyped) constrainedReadAction(ReadConstraint.withDocumentsCommitted(project)) { prepare(file, true) } else readAction { prepare(file, false) }) ?: return false
         val command = Toolchain.find()
         if (command == null) {
-            refused(Refusal.NO_BLOOD)
+            refused(request.folder, Refusal.NO_BLOOD)
             return false
         }
         val start = System.nanoTime()
         val folder: Path
         val output = try {
             folder = if (isTyped) (copy(request) ?: return false).target.resolve(request.all.relativize(request.folder)) else request.folder
-            Toolchain.run(command, folder, listOf("check", "--json", "--all-errors", request.path), TIMEOUT)
+            Toolchain.runCancellable(command, folder, listOf("check", "--json", "--all-errors", request.path), TIMEOUT)
         } catch (e: ExecutionException) {
             logger<Checks>().info("blood check didn't start: ${e.message}")
             return false
@@ -288,7 +291,7 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
             return false
         }
         val refusal = Refusal.of(output)
-        refused(refusal)
+        refused(request.folder, refusal)
         // The path is that of the copy, if there is one
         val told = refusal?.path?.let { path -> Diagnostic(refusal.message, folder.resolve(path).normalize().let { if (it.startsWith(folder)) folder.relativize(it).joinToString("/") else it.fileName.toString() }, refusal.line, refusal.column) }
         val all = Diagnostic.parse(output.stdout) + listOfNotNull(told)
@@ -314,7 +317,7 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
     private suspend fun lint(file: VirtualFile, request: Request, command: Path, folder: Path): Boolean {
         val start = System.nanoTime()
         val output = try {
-            Toolchain.run(command, folder, listOf("lint", "--json", request.path), LINT_TIMEOUT)
+            Toolchain.runCancellable(command, folder, listOf("lint", "--json", request.path), LINT_TIMEOUT)
         } catch (e: ExecutionException) {
             logger<Checks>().info("blood lint didn't start: ${e.message}")
             return false
@@ -357,7 +360,7 @@ class Checks(private val project: Project, private val scope: CoroutineScope) : 
         val workspace = Toolchain.workspace(root)
         val all = (workspace ?: root).toNioPath()
         val texts = if (!isTyped) emptyMap() else documents.unsavedDocuments.mapNotNull { unsaved ->
-            val path = documents.getFile(unsaved)?.takeIf { it.isInLocalFileSystem }?.toNioPath()?.takeIf { it.startsWith(all) } ?: return@mapNotNull null
+            val path = documents.getFile(unsaved)?.takeIf { it.isInLocalFileSystem && ProjectFileIndex.getInstance(project).isInContent(it) }?.toNioPath()?.takeIf { it.startsWith(all) } ?: return@mapNotNull null
             all.relativize(path) to unsaved.text
         }.toMap()
         val places = setOfNotNull(VfsUtilCore.getRelativePath(file, root), workspace?.let { VfsUtilCore.getRelativePath(file, it) })
