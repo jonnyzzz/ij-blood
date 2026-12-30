@@ -63,7 +63,7 @@ It is a preview, not signed, and may come with an older version of the plugin.
 
 - Rename, also for a function of a trait or a service together with all that implement it, and a warning if the new name is taken or would mean
   something else
-- Implement Trait, which writes the `impl` for a type in the same file or in a new one
+- Implement Trait on a struct or an enum, which writes the `impl` in the same file or in a new one
 - Introduce Variable and Extract Function, which say why if they can't keep what the code does. A new function gets the parameters, results, `needs` and
   `fails` it takes
 - Change Signature, which adds, removes, reorders and renames parameters, also in calls and implementations

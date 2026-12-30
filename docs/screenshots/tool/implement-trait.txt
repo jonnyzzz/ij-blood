@@ -13,14 +13,14 @@ type \n/// Something with a price.
 type \n
 action EditorDeleteToLineStart
 type trait Priced {\nfn cents(item: Self) -> u64
-wait 1500
-caret trait Pri|ced
+wait 1200
+caret pub struct Li|ne
 wait 600
 action ShowIntentionActions
 wait 1500
-choose
+choose Implement trait
 wait 1500
-choose
+choose Priced
 wait 1500
 choose In a new file
 wait 1000

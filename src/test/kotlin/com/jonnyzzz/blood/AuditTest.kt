@@ -122,10 +122,10 @@ class AuditTest : BasePlatformTestCase() {
 
     /** A bound with arguments ends with `>>`. */
     fun testBoundWithArguments() {
-        myFixture.configureByText("a.blood", "trait Sh<caret>ow {}\ntrait Bound<A> {}\nstruct Box<T: Bound<u8>> { item: T }\n")
-        val trait = myFixture.file.findElementAt(myFixture.caretOffset)!!.parent as NamedElement
-        val choice = ImplementTrait.types(trait).first { it.name == "Box" }
-        assertEquals("impl<T: Bound<u8>> Show for Box<T> {\n\n}", ImplementTrait.text(trait, choice))
+        myFixture.configureByText("a.blood", "trait Show {}\ntrait Bound<A> {}\nstruct B<caret>ox<T: Bound<u8>> { item: T }\n")
+        val box = myFixture.file.findElementAt(myFixture.caretOffset)!!.parent as NamedElement
+        val trait = ImplementTrait.traits(box).first { it.declaration.name == "Show" }.element(psiManager)!!
+        assertEquals("impl<T: Bound<u8>> Show for Box<T> {\n\n}", ImplementTrait.text(trait, box))
     }
 
     fun testLintPath() {
