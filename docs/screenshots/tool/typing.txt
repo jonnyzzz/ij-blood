@@ -41,7 +41,7 @@ wait 900
 complete
 wait 1500
 action EditorChooseLookupItem
-wait 500
+wait 100
 stop
 has cart.blood .Percent { value } => "$value% off"
 has cart.blood .Coupon { code, cents } => "coupon $code"
