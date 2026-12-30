@@ -24,6 +24,7 @@ import com.intellij.execution.testframework.sm.runner.ui.SMTRunnerConsoleView
 import com.intellij.execution.ui.ConsoleView
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
@@ -165,11 +166,15 @@ class TestProcess(private val configuration: SourceRunConfiguration, private val
             for ((name, test) in tests) tell(test, results[name])
             say(ServiceMessageBuilder.testSuiteFinished(suite.name).addAttribute("nodeId", suite.id.toString()))
         }
+        val cached = results.values.count { it?.isCached == true }
+        if (cached > 0) say("Blood ran ${results.values.count { it != null && !it.isCached && !it.isRefused }} of the tests, and took $cached from its cache. Set BLOOD_NO_VERDICT_CACHE=1 to run all of them.\n", ProcessOutputTypes.STDOUT)
         return code
     }
 
     private fun tell(test: Node, result: TestReport.Result?) {
         fun ServiceMessageBuilder.forTest() = addAttribute("nodeId", test.id.toString())
+        // Before the IDE hears of the end, and draws the icons
+        configuration.project.service<CachedTests>().put(test.url, result?.isCached == true)
         say(node("testStarted", test))
         if (result == null) say(ServiceMessageBuilder.testIgnored(test.name).addAttribute("message", "Blood didn't run it").forTest())
         else {

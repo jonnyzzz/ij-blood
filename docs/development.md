@@ -18,6 +18,7 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `features/ImplementTrait.kt` | Implement Trait and the missing functions of an `impl`. `Signatures` writes those as another file needs them |
 | `features/ExtractFunction.kt` | Extract Function. `Extraction.of` says what the new function takes and returns, or why it can't be made |
 | `features/ChangeSignature.kt` | Change Signature: the dialog, and what changes in declarations, calls and implementations |
+| `psi/Providers.kt`, `features/GoToProviders.kt` | From a service to its layers, bundles and each `provide`, with an index of these |
 | `features/CallHierarchy.kt` | Callers and callees. Names that are only a guess don't count as callees |
 | `features/NewProject.kt` | New Project, for IntelliJ IDEA, for small IDEs and, as an action, for Android Studio. All of them run `blood new` |
 | `features/`, `Editing.kt` | The IDE's features, registered in `plugin.xml` |
@@ -47,6 +48,8 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 - **Raise `DeclarationIndex.getVersion()` when what it stores changes**, which includes the parser and the order of `Kind`.
 - **No long search in one read action.** The window freezes as soon as something wants to write. `Implementations` asks the index for the name,
   since a search for all mentions of a service froze a big project for 7 seconds.
+- **`ProviderIndex` has the service in front of the name of a layer** in its keys, since hundreds of layers are called `Live`. `Providers` stops at
+  `MAX_SITES`: Blood's own code has 26,000 `provide`s. There, the slowest of 540 services takes 0.16 seconds.
 - **Completion leaves out what Blood doesn't take there**, but never what it does. After a change to `Spot` or to the lists of words, take words
   out of Blood's own code and see whether completion still offers them. That found five places that were too strict.
 - **Lookahead and recursion have limits** (`MAX_AHEAD`, `MAX_DEPTH`). Without them, broken code hangs the editor.
@@ -83,7 +86,8 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
   the same name, so `blood test "<whole name>" ...` runs exactly these tests. With no names at all, it runs every test.
 - **The times of `--slowest` mislead**, since tests that run in one batch share its time. So the tree shows none.
 - **Runs in one package wait for each other**, and each costs about half a second: 600 small tests took 1.5 s together, and listing them 0.4 s.
-- **Results are cached.** Set `BLOOD_NO_VERDICT_CACHE=1` to measure or to see slow tests again.
+- **Results are cached**, only those of tests that passed. Such a test has `"cached": true` in its `choices`, and `CachedTests` keeps that for the gutter until
+  the IDE closes. Set `BLOOD_NO_VERDICT_CACHE=1` to measure or to see slow tests again.
 - **`blood check` and `blood test` read saved files only.** The IDE saves all before it runs something.
 - **In a workspace, errors have paths from the folder of `workspace.blood`**, also if `blood check` runs in a package. But for a package that isn't a
   member, they start at the package. `Checks` accepts both.
@@ -151,6 +155,7 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | Implement Trait, and missing functions | `ImplementTraitTest` |
 | Extract Function and Change Signature | `ExtractFunctionTest`, `ChangeSignatureTest` |
 | Call Hierarchy | `CallHierarchyTest` |
+| What provides a service | `ProvidersTest` |
 | The warnings of `blood lint`, and New Project, with a script in place of `blood` | `LintTest`, `NewProjectTest` |
 | The parameters shown in a call | `ParameterInfoTest`, `ClosureParameterTypesTest` |
 | The compiler's errors, with a script in place of `blood` | `CheckTest` |

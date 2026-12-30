@@ -5,6 +5,8 @@ import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import com.intellij.execution.configurations.RunProfileState
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.components.Service
+import java.util.concurrent.ConcurrentHashMap
 
 /** The tree of tests. The IDE has it in a plugin of its own, so nothing else may use its classes. */
 interface TestRuns {
@@ -24,13 +26,25 @@ object TestUrls {
     fun namespace(folder: String, path: String) = "$NAMESPACE://$folder::$path"
 }
 
+/** The tests whose last result is from Blood's cache, by their URLs. The IDE remembers only how a test ended. */
+@Service(Service.Level.PROJECT)
+class CachedTests {
+    private val urls = ConcurrentHashMap.newKeySet<String>()
+
+    operator fun contains(url: String): Boolean = url in urls
+
+    fun put(url: String, isCached: Boolean) {
+        if (isCached) urls.add(url) else urls.remove(url)
+    }
+}
+
 /** What `blood test --json` says. It is a single object, so there is none before the last test has ended. */
 class TestReport(val tests: List<Test>, val refusals: List<String>, val exitCode: Int) {
     /** [name] has the namespace in front, and [result] is `null` for a test that didn't run. */
     class Test(val name: String, val result: Result?)
 
-    /** [problem] is `null` for a test that passed, and [isRefused] says that the compiler didn't accept it. */
-    class Result(val problem: String?, val isRefused: Boolean, val rerun: String, val out: String, val err: String)
+    /** [problem] is `null` for a test that passed, and [isRefused] says that the compiler didn't accept it. [isCached] is one that didn't run now, since it passed before with the same code. */
+    class Result(val problem: String?, val isRefused: Boolean, val rerun: String, val out: String, val err: String, val isCached: Boolean = false)
 
     /** The two sides of an `assert a == b` that failed. By convention, the expected one is on the right. */
     class Comparison(val actual: String, val expected: String)
@@ -83,7 +97,7 @@ class TestReport(val tests: List<Test>, val refusals: List<String>, val exitCode
             val seen = choice["observation"] as? JsonObject ?: return null
             val stop = seen.string("stop")
             val problem = if (stop == "Complete") null else seen.string("detail").trimEnd().ifEmpty { stop }
-            return Result(problem, false, seen.string("rerun"), seen.string("stdout"), seen.string("stderr"))
+            return Result(problem, false, seen.string("rerun"), seen.string("stdout"), seen.string("stderr"), choice["cached"]?.takeIf { it.isJsonPrimitive }?.asBoolean == true)
         }
 
         private fun JsonObject.string(name: String): String = this[name]?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
