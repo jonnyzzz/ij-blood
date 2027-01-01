@@ -15,7 +15,7 @@ class Command(val title: String, val line: String, val folder: VirtualFile)
 
 object Commands {
     /** Whether it runs tests in the usual way. What the user has asked to be printed otherwise stays as it is. */
-    fun isForTree(words: List<String>): Boolean = words.size > 1 && words[1] == "test" && words[0].substringAfterLast('/').substringAfterLast('\\').removeSuffix(".exe") == "blood" &&
+    fun isForTree(words: List<String>): Boolean = words.size > 1 && words[1] == "test" && isBlood(words[0]) &&
         words.none { it in OWN_OUTPUT || it.startsWith("--format") }
 
     /** The same command for these tests only, by their whole names. */
@@ -35,6 +35,24 @@ object Commands {
         }
         return words.take(2) + names + others
     }
+
+    fun isRun(words: List<String>): Boolean = words.size > 1 && words[1] == "run" && isBlood(words[0])
+
+    /** What `blood run` would build and start. Throws with the reason if a debugger can't show that by lines. */
+    fun toDebug(words: List<String>): Program {
+        if (!isRun(words)) throw Debugging.failure("Only blood run can be debugged")
+        val end = words.indexOf("--").let { if (it < 0) words.size else it }
+        val (options, entries) = words.subList(2, end).partition { it.startsWith("-") }
+        options.firstOrNull { it != "--dev" && it != "--symbols" }?.let { throw Debugging.failure("blood run can't be debugged with $it. Remove it from the run configuration") }
+        entries.firstOrNull { it.endsWith(".blood") }?.let { throw Debugging.failure("$it can't be debugged as a file. Use the name of its main function, such as demo.main") }
+        if (entries.size > 1) throw Debugging.failure("Only one entry can be debugged, and the command has ${entries.joinToString(" and ")}")
+        return Program(entries.singleOrNull(), words.drop(end + 1))
+    }
+
+    /** [entry] is `null` for the one that the package names. */
+    class Program(val entry: String?, val arguments: List<String>)
+
+    private fun isBlood(word: String) = word.substringAfterLast('/').substringAfterLast('\\').removeSuffix(".exe") == "blood"
 
     private val OWN_OUTPUT = setOf("--json", "--list", "--last", "--trace", "--help", "-h")
     private val CHOOSING = setOf("--exact", "--failed", "--all-reaching")

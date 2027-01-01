@@ -25,6 +25,9 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `run/Commands.kt`, `run/Run.kt` | The commands behind the icons in the gutter, and running them in a plain console |
 | `run/TestRuns.kt` | What `blood test --json` says, and the way to the tree of tests, if the IDE has one |
 | `run/TestTree.kt` | Runs `blood test --list --json` for the names, then one `blood test --json`, and fills the IDE's tree of tests |
+| `run/Debugging.kt` | What any debugger needs from Blood: what can be debugged and where a breakpoint may be, the build, the names of the traps, and the messages |
+| `run/DebugSetup.kt` | What the IDE lacks for Debug, and the action Set Up Blood Debugging that says so. Knows Hexana only by names |
+| `hexana/HexanaDebug.kt` | Debug with the plugin Hexana. An optional part, registered in `com.jonnyzzz.blood.hexana.xml` |
 | `tool/Check.kt` | Runs `blood check` and shows its errors |
 | `tool/Lint.kt` | The warnings of `blood lint`, which runs after a check without errors, and their fixes |
 | `tool/EffectFixes.kt` | Fixes for a missing `needs` or `fails`, from the text of the compiler's errors |
@@ -36,7 +39,7 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 | `features/Spot.kt` | What may stand at the caret, from the tokens in front, so that completion leaves out the rest |
 | `psi/Effects.kt` | The services and errors of a signature and of a body, and an index of how often signatures have each |
 | `tool/Mirror.kt` | The copy of a package or a workspace with the text of the editors, for the checks while someone types |
-| `tool/Library.kt` | The standard library. An installed Blood has no sources of it, so this puts them together from `blood map` and `blood show`, once for each version, in the IDE's caches |
+| `tool/Library.kt` | The standard library. An installed Blood has no sources of it, so this puts them together from `blood map` and `blood show`, once for each version, in the IDE's caches. `LibrarySources.isIn` tells whether a file is one of these |
 
 ## What must stay true
 
@@ -62,6 +65,14 @@ In `src/main/kotlin/com/jonnyzzz/blood`:
 - **Only `com.intellij.modules.platform` is a required dependency**, so that the plugin loads in every IDE. The tree of tests is in a plugin of
   its own, `intellij.testRunner.plugin`, so only `TestTree.kt` may use its classes. Without it, tests run in a plain console. Use no internal API. The Plugin
   Verifier reports one experimental one, `AdditionalLibraryRootsListener`, which has no replacement.
+- **Only the package `com.jonnyzzz.blood.hexana` may use Hexana's classes**, and nothing outside of it may name its own. It is a content module with a class
+  loader of its own, and is left out without Hexana. With Hexana 0.22, which lacks the extension point, it does nothing. `PartsTest` checks that.
+- **`Debugging` and `Commands` know no debugger**, also not in a comment.
+- **Each message of Debug goes through `Debugging.failure`**, since the IDE shows it as HTML.
+- **No breakpoints in the plugin's own files of the standard library.** Their lines aren't those that the debugger knows, so one would never stop, or
+  stop in another function.
+- **Nothing is installed without a click, or from an untrusted project.** `DebugSetup.of` is asked each time the menu opens, and again at the click. It keeps nothing and
+  listens to nothing: what waits for a restart is in the platform's `InstalledPluginsState`.
 - **The plugin's name and ID are both in `build.gradle.kts` and in `plugin.xml`.** The ID can't change after the first upload to Marketplace.
   The name must not have "IntelliJ", "IDEA", "JetBrains" or "Plugin" in it (`PluginNameTest`).
 - **`blood lsp` can't be on for everyone.** It reports errors of unsaved text, and leaves no `.blood` folder. But for Blood's own `pkg/http`, Blood 0.0.20
@@ -133,6 +144,13 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
   call: `f(a) { x => .. }`.
 - `@overflow(wrap)` decides what `+` does in a function, so code that moves to another one has to take it along.
 - `.clone()` and `.copy()` are built into the compiler and have no declaration, so nothing to go to.
+- **A trap calls a function `__blood_trap_<kind>`** and ends the program with the code 101. The debugger stops only at those in `Debugging.TRAPS`, which
+  are from Blood 0.0.26. Without its name there, a trap ends the program without a stop. But not each such name is a trap: programs call
+  `__blood_trap_guard_reset` all the time, and healthy ones would stop. If `RealDebuggerTest.testTrapNames` fails with a new Blood, look at the text
+  around the name in `blood`. If it is declared `noreturn` and called at the trap itself, it belongs in `TRAPS`, and else in `NOT_TRAPS` of the test.
+- **`blood build --dev --symbols`** writes the lines for the debugger, but not for Windows. On macOS they are in a second file next to the program,
+  `program.dSYM`, so each build for the debugger has a folder of its own. It is deleted after a failed or cancelled build, and otherwise when the IDE closes, since
+  Hexana doesn't tell when a session ends.
 
 ## What the IDE does
 
@@ -143,6 +161,14 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 - **Don't send `testCount`** when the tree is sent first. The IDE counts the tests twice then.
 - **The gutter finds a test's result by its URL**, from `TestUrls`. It has to be the same in the tree and in `SourceRunMarkers`.
 - **The test runner can't be turned off** in `disabled_plugins.txt`. To see the plugin without it, change its ID in `plugin.xml` in a copy of the ZIP.
+- **Hexana takes effect only after a restart**, whether it was installed, updated, enabled or disabled. Until then, an old version stays loaded.
+- **The calls that enable a plugin are internal**, and `installAndEnable` says nothing about the restart if a plugin was only disabled. So for enabling and updating, the
+  hint opens **Settings | Plugins**.
+- **lldb-dap may give assembly instead of the line for the function that trapped**, since it looks at the address behind the call. It is a bug, fixed in LLVM
+  ([#165944](https://github.com/llvm/llvm-project/pull/165944)). Xcode's lldb-dap still has it.
+- **Xcode's lldb-dap mixes up the variables of two frames** that load at the same time. It is a bug, fixed in LLVM
+  ([#124232](https://github.com/llvm/llvm-project/pull/124232)). If a test gets the variables of another frame, look here first.
+- **After Stop, the program may still be in the system's list** though it has ended, with the state `Z` in `ps`. `ProcessHandle.isAlive` is true for it.
 
 ## Tests
 
@@ -170,8 +196,19 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | Unknown names, with the messages of Blood 0.0.26 | `UnknownNamesTest` |
 | Run icons, links, and reading what `blood` prints | `ToolTest` |
 | The tree of tests, with a script in place of `blood` | `TestTreeTest` |
+| Debug up to the start of the session, with Hexana and a script in place of `blood` | `DebugTest` |
+| What the IDE lacks for Debug: the entry, its dialog and the setting, with each set of plugins | `DebugSetupTest` |
+| That Hexana is an optional part | `PartsTest` |
+| Whole sessions with Hexana and the real `blood` and lldb-dap. Without one of them it prints `SKIPPED` and passes, so read its output | `RealDebuggerTest` |
 
-Run one Gradle test task at a time. Two of them share the sandbox and its indexes, and fail with "Cannot create child file" or an `EOFException`.
+Don't run the same Gradle test task twice at a time. Both runs share the sandbox and its indexes, and fail with "Cannot create child file" or an `EOFException`.
+
+`check` has four test tasks, each with a sandbox of its own. `test` runs everything, with Hexana. The others run only `DebugSetupTest` and `ToolTest`:
+`testWithoutHexana` and `testWithoutMcpServer` with that plugin disabled, and `testWithOldHexana` with Hexana 0.22. They have one class loader for all plugins, so they
+can't notice a class that is missing in a real IDE. `PartsTest` looks for that in the compiled classes.
+
+`RealDebuggerTest` prints lines that begin with `Limit:`, for what is up to lldb-dap and Hexana. The README has the limits that occur, so correct it if these lines
+change. Its output is in `build/test-results/test`. Run it with `--rerun`, since Gradle doesn't notice another Blood.
 
 After a change to the lexer, the parser, the index or resolving, also run what the **Blood sources** workflow runs:
 
@@ -185,7 +222,7 @@ don't lower them to make a change pass.
 
 The same test passes with the 6,135 files of Blood 0.0.23 and the 6,553 of 0.0.26.
 
-No test runs the real `blood`: the screenshot tool does. After a change to resolving or to Rename, it is worth it to rename some hundred random
+Only `RealDebuggerTest` runs the real `blood`, and so does the screenshot tool. After a change to resolving or to Rename, it is worth it to rename some hundred random
 declarations in packages of a copy of Blood, and to run `blood check` on each result. That found most of Rename's bugs, which no other test had.
 For Introduce Variable, one random expression in each function of a dozen packages was put into a `let`: the compiler refused 0.2% of 10,000.
 For Extract Function, 2,764 pieces of code in three packages were extracted one after the other: the compiler refused 2 of the results.
@@ -213,6 +250,42 @@ DEMO=<a project> python3 docs/screenshots/tool/make.py "/Applications/IntelliJ I
   each time: an editor opened inside the callback of a VFS refresh, which runs under the lock for writing. Open it with `invokeLater`.
 - **To use another Blood**, put its folder first in `PATH`. The plugin looks there before `~/.blood/bin`.
 - Each run leaves a folder `blood-shot-*` with the log in the temporary folder. Delete it afterwards.
+
+### Debugging by hand
+
+Do this in 2026.2 and in 2026.3. The project's `package.blood` has the entry `debug_demo.main`, and this is `main.blood`, where the lines matter:
+
+```
+namespace debug_demo
+
+pub fn half(n: u64) -> u64 {
+    n / 2
+}
+
+/// Traps when `count` is 0.
+pub fn average(sum: u64, count: u64) -> u64 {
+    sum / count
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let sum = 0u64
+    for i in 1..4u64 {
+        sum += half(i * 2)
+    }
+    std.sys.Stdio.write_out("sum=$sum\n")?
+    let none = sum - 6
+    std.sys.Stdio.write_out("${average(sum, none)}\n")?
+}
+```
+
+1. With Hexana, set a breakpoint in line 15, and choose Debug at the icon of `main`. It stops there with `i` = 1 and `sum` = 0, and after Resume with `i` = 2 and
+   `sum` = 1. Step Into leads to `debug_demo.half`, and Step Out back. Without the breakpoint, Resume leads to the trap, with `debug_demo.average` and
+   `debug_demo.main` in line 19 among the frames. Resume ends the program with the code 101. There is no **Set Up Blood Debugging…** in the menu or in Find Action.
+2. Cancel during the build: no message and no session. With `--release` in the run configuration: one message that says why not.
+3. Without Hexana, with Hexana disabled, with MCP Server disabled and with Hexana 0.22: the entry is last in the menu, and its dialog says what is missing. After an
+   install, an update or an enabling without a restart, it says that a restart is missing. Nothing opens by itself when the IDE starts.
+4. In an untrusted project without Hexana: no entry. After trusting it, the entry is there.
+5. Android Studio 2026.2: the plugin loads, code runs, and there is no entry, no checkbox for it in the settings, and no error in the log.
 
 ## Pictures and video
 
@@ -274,6 +347,12 @@ The window comes to the front once, for the list of completion. It leaves out Je
 - **A new dependency on a part of the IDE**, such as `bundledPlugin`, adds checksums for hundreds of its modules. Check that no old one changed.
 - **The build writes `ivy-*.xml` files itself**, in the order of the files on the disk. The one of the test runner differed between macOS and the
   Linux of CI, so it is trusted without a checksum. The jars that it lists do have checksums.
+  The one of MCP Server, which Hexana needs, is trusted for the same reason.
+- **Hexana** is a nightly build in `build.gradle.kts`, until a release has the extension point `nativeDebugProvider`. Until then `verifyPlugin` fails in each IDE with
+  exactly one compatibility problem, `Package 'org.jetbrains.hexana.debugger' is not found`, because it takes the released Hexana 0.22. Any other problem is a bug. To
+  see the rest in green, put `externalPrefixes = listOf("org.jetbrains.hexana")` into `pluginVerification`, and don't commit it. **When Hexana is released:**
+  put its version in place of the nightly, renew the checksums, and see that `verifyPlugin` passes. Don't release the plugin before: its hint would install a Hexana
+  that can't debug.
 - **Say with which Blood you tested** in the README's part on compatibility.
 - Use no snapshot versions, and pin actions by commit.
 

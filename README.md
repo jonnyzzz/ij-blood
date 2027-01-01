@@ -77,6 +77,17 @@ It is a preview, not signed, and may come with an older version of the plugin.
 - Links in the output that lead to the code
 - Completion in `package.blood` and `workspace.blood`, with Blood's own packages and the access they need, and a menu that runs `blood pkg lock` and others
 
+**Debugging**
+
+- Breakpoints, steps, the stack and variables for `blood run`, on macOS and Linux. Click in the gutter to set a breakpoint, then choose **Debug** in the
+  menu of the icon next to `main`. The plugin builds the program with `blood build --dev --symbols` for that
+- A stop where Blood traps, such as at a division by zero, and at other crashes
+- This needs the plugin [Hexana](https://plugins.jetbrains.com/plugin/29090) in a version after 0.22, which has the debugger. Hexana needs the plugin
+  MCP Server, a restart of the IDE, and `lldb-dap`: on macOS from Xcode or its Command Line Tools (`xcode-select --install`), on Linux from the package `lldb`
+- As long as debugging isn't set up, **Set Up Blood Debugging…** in the same menu and in Find Action says what is missing. **Hide This Entry** hides it for good, and
+  **Settings | Languages & Frameworks | Blood | Show how to set up debugging** brings it back. In a project that you don't trust, it isn't there. With a
+  usable Hexana it isn't there either, also without `lldb-dap`: then **Debug** says what is missing
+
 ### Limits
 
 - The plugin finds names by scopes, namespaces and simple types, and doesn't infer types as the compiler does. So a member may lead to several
@@ -92,6 +103,24 @@ It is a preview, not signed, and may come with an older version of the plugin.
   at the `let`, or select less.
 - Blood has no formatter yet, so there is no Reformat Code ([#1](https://github.com/jonnyzzz/ij-blood/issues/1)).
 - The results of tests appear when all of them have ended, since Blood reports none before that ([anomalyco/blood#5811](https://github.com/anomalyco/blood/issues/5811)).
+
+While debugging:
+
+- **Values can be wrong**, and nothing marks them. All slices have the same type name for the debugger, so it may show the elements of one as those of
+  another type. It may also mix up structs of two namespaces that have the same name and size.
+- **If you click another frame while the first one still loads**, it may show the variables of the other frame until the next stop. Wait for the variables before
+  you click. The cause is in Xcode's `lldb-dap` ([LLVM #124232](https://github.com/llvm/llvm-project/pull/124232)).
+- `str`, enums and `Option` show raw or empty, and some local variables are missing.
+- Expressions, watches and conditions are read as C++. Names, numbers and comparisons such as `i == 2` work, calls such as `name.len()` don't.
+- A program that reads its input may wait forever, since there is no way to give it any. **Stop** ends it.
+- When Blood traps, the top frame is the runtime's, and your code is below it. The function that trapped may show assembly instead of its line
+  ([LLVM #165944](https://github.com/llvm/llvm-project/pull/165944)). The functions below it show theirs.
+- After a crash that isn't a trap, Resume may stop at the same place again. **Stop** ends such a session.
+- A breakpoint may stop twice in the same line, at two places of it. Resume goes on.
+- The standard library has no sources to show while debugging, and takes no breakpoints: the files that Go to Declaration opens are put together by the plugin, and have
+  other lines.
+- There is no Debug for tests, on Windows and in Android Studio 2026.2. For a file such as `blood run main.blood`, and for `blood run` with other options
+  than `--dev` and `--symbols`, such as `--release`, Debug is there, but only says why it can't start.
 
 ## Screenshots
 
@@ -159,11 +188,13 @@ are trademarks of [JetBrains s.r.o.](https://www.jetbrains.com)</sub>
 ## Compatibility
 
 The plugin depends only on the IntelliJ Platform, and needs version 2026.2 (build 262) or later. It was tested with Blood 0.0.20, 0.0.23 and 0.0.26.
+Debugging needs the plugin Hexana. It was tested with Blood 0.0.26 and a nightly build of Hexana, 0.22.242, on macOS, in IntelliJ IDEA 2026.2.3.
+Breakpoints, steps, variables, a trap and the normal end were also checked on screen in 2026.3.2. It was not tested on Linux.
 
 | IDE | Status |
 |---|---|
 | IntelliJ IDEA 2026.2 and 2026.3 | Checked by the Plugin Verifier on each build |
-| Android Studio Rabbit 3 (2026.2.3) | Checked by the Plugin Verifier on each build |
+| Android Studio Rabbit 3 (2026.2.3) | Checked by the Plugin Verifier on each build. No Debug, since it lacks the platform's debugger client |
 
 ## Building
 
@@ -173,6 +204,9 @@ The plugin depends only on the IntelliJ Platform, and needs version 2026.2 (buil
 ./gradlew runIde         # starts an IDE with the plugin
 ./gradlew verifyPlugin   # checks the plugin against the IDEs above
 ```
+
+`check` runs all tests with Hexana, and then those of the run icons and of setting up Debug three more times: `testWithoutHexana`, `testWithoutMcpServer` and
+`testWithOldHexana`. Where it finds `blood` and `lldb-dap`, it also debugs real programs.
 
 The checksums of Android Studio are those for Linux and for macOS on ARM. Elsewhere, verify the plugin against one of the others, such as with
 `./gradlew verifyPlugin -PverifyIde=IntellijIdea-2026.3.2`.

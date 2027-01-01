@@ -1,3 +1,14 @@
+# 1.153
+
+Debugging of Blood programs, with the plugin Hexana.
+
+## New
+- **Debug for `blood run`**, on macOS and Linux: breakpoints, steps, variables, and a stop where Blood traps. Choose **Debug** in the menu of the icon
+  next to `main`. This needs the plugin [Hexana](https://plugins.jetbrains.com/plugin/29090) in a version after 0.22, and `lldb-dap`. The README lists
+  the limits: some values can be wrong. Debugging hasn't been tried on Linux yet.
+- **Set Up Blood Debugging…** in the same menu and in Find Action says what is missing for that, and helps to install it. You can hide it for good. It isn't there
+  in Android Studio 2026.2 and on Windows, which can't debug Blood.
+
 # 1.152
 
 From a service to what provides it, tests that Blood took from its cache, and safer refactorings.
