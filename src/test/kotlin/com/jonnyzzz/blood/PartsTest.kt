@@ -1,3 +1,5 @@
+// In part adapted from Hexana's NativeDebugDescriptorTest.kt, https://github.com/JetBrains/hexana, and changed
+// Hexana is by JetBrains, under the Apache License 2.0: see NOTICE.md
 package com.jonnyzzz.blood
 
 import com.intellij.openapi.application.PathManager

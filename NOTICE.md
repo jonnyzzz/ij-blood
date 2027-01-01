@@ -101,3 +101,17 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Hexana
+
+https://github.com/JetBrains/hexana, by JetBrains, https://github.com/JetBrains
+
+Some tests of Debug are adapted from those in Hexana's `idea-plugin/src/test/kotlin/org/jetbrains/hexana/debugger`, and changed.
+They are no part of the plugin that is built. Hexana's source code is under the Apache License 2.0, whose text is in [LICENSE.md](LICENSE.md).
+
+In `src/test/kotlin/com/jonnyzzz/blood`:
+
+- `DebugTestCase.kt` from `NativeDebugTestCase.kt`
+- `RealDebuggerTest.kt` from `NativeDebugLiveTest.kt` and `NativeDebugTestCase.kt`
+- `DebugTest.kt` in part from `NativeDebugRunnerTest.kt`
+- `PartsTest.kt` in part from `NativeDebugDescriptorTest.kt`
