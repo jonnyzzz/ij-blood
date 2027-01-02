@@ -164,6 +164,8 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 - **Hexana takes effect only after a restart**, whether it was installed, updated, enabled or disabled. Until then, an old version stays loaded.
 - **The calls that enable a plugin are internal**, and `installAndEnable` says nothing about the restart if a plugin was only disabled. So for enabling and updating, the
   hint opens **Settings | Plugins**.
+- **On macOS, `Messages.showDialog` puts the focus on the first button that isn't the default one**, unless it is told which. Space then presses that one, and Enter still
+  the default one. Elsewhere, the default button has the focus.
 - **lldb-dap may give assembly instead of the line for the function that trapped**, since it looks at the address behind the call. It is a bug, fixed in LLVM
   ([#165944](https://github.com/llvm/llvm-project/pull/165944)). Xcode's lldb-dap still has it.
 - **Xcode's lldb-dap mixes up the variables of two frames** that load at the same time. It is a bug, fixed in LLVM
@@ -199,16 +201,19 @@ Found by trying Blood 0.0.20 and 0.0.23, and in its sources. Look again when a n
 | Debug up to the start of the session, with Hexana and a script in place of `blood` | `DebugTest` |
 | What the IDE lacks for Debug: the entry, its dialog and the setting, with each set of plugins | `DebugSetupTest` |
 | That Hexana is an optional part | `PartsTest` |
-| Whole sessions with Hexana and the real `blood` and lldb-dap. Without one of them it prints `SKIPPED` and passes, so read its output | `RealDebuggerTest` |
+| Whole sessions with Hexana and the real `blood` and lldb-dap. Only `./gradlew testRealDebugger` runs it | `RealDebuggerTest` |
 
 Don't run the same Gradle test task twice at a time. Both runs share the sandbox and its indexes, and fail with "Cannot create child file" or an `EOFException`.
 
-`check` has four test tasks, each with a sandbox of its own. `test` runs everything, with Hexana. The others run only `DebugSetupTest` and `ToolTest`:
-`testWithoutHexana` and `testWithoutMcpServer` with that plugin disabled, and `testWithOldHexana` with Hexana 0.22. They have one class loader for all plugins, so they
+`check` has four test tasks, each with a sandbox of its own. `test` runs everything but `RealDebuggerTest`, with Hexana. The others run only `DebugSetupTest` and
+`ToolTest`: `testWithoutHexana` and `testWithoutMcpServer` with that plugin disabled, and `testWithOldHexana` with Hexana 0.22. They have one class loader for all plugins, so they
 can't notice a class that is missing in a real IDE. `PartsTest` looks for that in the compiled classes.
 
+Run `./gradlew testRealDebugger` after a change to Debug, and with a new Blood or Hexana. `check` and GitHub don't. It fails without `blood` or lldb-dap. On a Mac without
+developer mode, which `DevToolsSecurity -status` tells, macOS may ask for a password.
+
 `RealDebuggerTest` prints lines that begin with `Limit:`, for what is up to lldb-dap and Hexana. The README has the limits that occur, so correct it if these lines
-change. Its output is in `build/test-results/test`. Run it with `--rerun`, since Gradle doesn't notice another Blood.
+change. Its output is in `build/test-results/testRealDebugger`.
 
 After a change to the lexer, the parser, the index or resolving, also run what the **Blood sources** workflow runs:
 
@@ -351,8 +356,8 @@ The window comes to the front once, for the list of completion. It leaves out Je
 - **Hexana** is a nightly build in `build.gradle.kts`, until a release has the extension point `nativeDebugProvider`. Until then `verifyPlugin` fails in each IDE with
   exactly one compatibility problem, `Package 'org.jetbrains.hexana.debugger' is not found`, because it takes the released Hexana 0.22. Any other problem is a bug. To
   see the rest in green, put `externalPrefixes = listOf("org.jetbrains.hexana")` into `pluginVerification`, and don't commit it. **When Hexana is released:**
-  put its version in place of the nightly, renew the checksums, and see that `verifyPlugin` passes. Don't release the plugin before: its hint would install a Hexana
-  that can't debug.
+  put its version in place of the nightly, renew the checksums, and see that `verifyPlugin` and `testRealDebugger` pass. Don't release the plugin before: its hint would
+  install a Hexana that can't debug.
 - **Say with which Blood you tested** in the README's part on compatibility.
 - Use no snapshot versions, and pin actions by commit.
 

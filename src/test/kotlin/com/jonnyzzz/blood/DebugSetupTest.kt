@@ -18,7 +18,15 @@ import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.ui.DialogWrapperPeerFactory
+import com.intellij.openapi.ui.ExitActionType
+import com.intellij.openapi.ui.impl.DialogWrapperPeerFactoryImpl
+import com.intellij.openapi.ui.impl.DialogWrapperPeerImpl
+import com.intellij.openapi.ui.messages.MessagesService
+import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.SystemInfo
+import com.intellij.openapi.util.registry.Registry
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
@@ -31,9 +39,13 @@ import com.jonnyzzz.blood.run.SourceRunConfigurationType
 import com.jonnyzzz.blood.run.SourceRunMarkers
 import com.jonnyzzz.blood.tool.BloodConfigurable
 import com.jonnyzzz.blood.tool.BloodSettings
+import java.awt.Container
+import java.lang.reflect.Proxy
+import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JComponent
 import javax.swing.JEditorPane
+import javax.swing.JRootPane
 
 /**
  * What the plugin says to those who can't debug yet. `./gradlew check` runs it with four sets of plugins, and `blood.debug.setup` names the state that the
@@ -330,6 +342,37 @@ class DebugSetupTest : BasePlatformTestCase() {
         click()
         assertEquals("a dialog without a state", 1, ide.dialogs.size)
         assertEquals(listOf("restart"), ide.done)
+    }
+
+    /** In the platform's own dialog, which isn't shown. Enter presses the default button, and Space the one with the focus. */
+    fun testFocus() {
+        val application = ApplicationManager.getApplication()
+        // Without a screen, a dialog has no window for round corners, and no root pane, which knows the default button
+        Registry.get("ide.popup.rounded.corners").setValue(false, testRootDisposable)
+        application.replaceService(DialogWrapperPeerFactory::class.java, object : DialogWrapperPeerFactoryImpl() {
+            override fun createPeer(wrapper: DialogWrapper, project: Project?, canBeParent: Boolean, ideModalityType: DialogWrapper.IdeModalityType) =
+                object : DialogWrapperPeerImpl(wrapper, project, canBeParent, ideModalityType) {
+                    private val root = JRootPane()
+                    override fun getRootPane(): JRootPane = root
+                    override fun getContentPane(): Container = root.contentPane
+                }
+        }, testRootDisposable)
+        val seen = mutableListOf<List<String?>>()
+        val service = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(MessagesService::class.java)) { _, _, arguments ->
+            val options = arguments.filterIsInstance<Array<*>>().first { it.isArrayOf<String>() }
+            val (default, focused) = arguments.filterIsInstance<Int>()
+            // Its class is internal
+            val dialog = Class.forName("com.intellij.ui.messages.AlertDialog").constructors.single { it.parameterCount == 12 }
+                .newInstance(project, null, "text", "title", options, default, focused, AllIcons.General.InformationDialog, null, null, null, emptyArray<ExitActionType>()) as DialogWrapper
+            Disposer.register(testRootDisposable, dialog.disposable)
+            val enter = dialog.rootPane.defaultButton
+            // Only macOS has a preferred one. Elsewhere, the focus goes to the default button, so the choice is checked too
+            seen += listOf(enter?.text, ((dialog.preferredFocusedComponent ?: enter) as? JButton)?.text, options.getOrNull(focused) as String?)
+            CLOSED
+        } as MessagesService
+        application.replaceService(MessagesService::class.java, service, testRootDisposable)
+        for (setup in DebugSetup.entries) DebugSetup.Ide().show(project, setup.text, "Set Up Blood Debugging", listOf(setup.button, "Hide This Entry", "Cancel"))
+        assertEquals(DebugSetup.entries.map { setup -> List(3) { setup.button } }, seen)
     }
 
     // The setting

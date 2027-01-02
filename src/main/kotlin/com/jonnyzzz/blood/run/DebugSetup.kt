@@ -84,7 +84,8 @@ enum class DebugSetup(val text: String, val button: String) {
 
         /** The index of the button, or -1 if the dialog was closed. */
         open fun show(project: Project, text: String, title: String, buttons: List<String>): Int =
-            Messages.showDialog(project, text, title, buttons.toTypedArray(), 0, Messages.getInformationIcon())
+            // The focus too is on the first button. On macOS it would be on the second one otherwise, and Space would hide the entry
+            Messages.showDialog(project, text, title, null, buttons.toTypedArray(), 0, 0, Messages.getInformationIcon())
 
         /** The platform asks first, and offers the restart afterwards. */
         open fun install(project: Project, ids: Set<PluginId>) = installAndEnable(project, ids, showDialog = true) {}

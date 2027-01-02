@@ -120,7 +120,7 @@ While debugging:
 - The standard library has no sources to show while debugging, and takes no breakpoints: the files that Go to Declaration opens are put together by the plugin, and have
   other lines.
 - There is no Debug for tests, on Windows and in Android Studio 2026.2. For a file such as `blood run main.blood`, and for `blood run` with other options
-  than `--dev` and `--symbols`, such as `--release`, Debug is there, but only says why it can't start.
+  than `--dev`, `--symbols` and `--offline`, such as `--release`, Debug is there, but only says why it can't start.
 
 ## Screenshots
 
@@ -199,14 +199,17 @@ Breakpoints, steps, variables, a trap and the normal end were also checked on sc
 ## Building
 
 ```shell
-./gradlew buildPlugin    # makes build/distributions/ij-blood-<version>.zip
-./gradlew check          # runs the tests
-./gradlew runIde         # starts an IDE with the plugin
-./gradlew verifyPlugin   # checks the plugin against the IDEs above
+./gradlew buildPlugin        # makes build/distributions/ij-blood-<version>.zip
+./gradlew check              # runs the tests
+./gradlew testRealDebugger   # debugs real programs, and isn't a part of check
+./gradlew runIde             # starts an IDE with the plugin
+./gradlew verifyPlugin       # checks the plugin against the IDEs above
 ```
 
 `check` runs all tests with Hexana, and then those of the run icons and of setting up Debug three more times: `testWithoutHexana`, `testWithoutMcpServer` and
-`testWithOldHexana`. Where it finds `blood` and `lldb-dap`, it also debugs real programs.
+`testWithOldHexana`.
+
+`testRealDebugger` needs `blood` and `lldb-dap`, and fails without them. On a Mac without developer mode, macOS may ask for a password.
 
 The checksums of Android Studio are those for Linux and for macOS on ARM. Elsewhere, verify the plugin against one of the others, such as with
 `./gradlew verifyPlugin -PverifyIde=IntellijIdea-2026.3.2`.

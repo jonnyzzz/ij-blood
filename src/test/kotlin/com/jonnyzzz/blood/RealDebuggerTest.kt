@@ -46,7 +46,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 import javax.swing.Icon
 
 /**
- * Whole debug sessions with Hexana and the `blood` and the lldb-dap of this computer. Without one of them, it says so and proves nothing.
+ * Whole debug sessions with Hexana and the `blood` and the lldb-dap of this computer. Without one of them, it fails.
+ * `./gradlew testRealDebugger` runs it, and `check` doesn't.
  *
  * What is up to lldb-dap or Hexana doesn't fail here, but is printed in a line that begins with `Limit:`. The README has exactly the limits that occur.
  */
@@ -72,12 +73,11 @@ class RealDebuggerTest : DebugTestCase() {
         return apple.map { Path.of(it, "lldb-dap") }.firstOrNull { SystemInfo.isMac && Files.isExecutable(it) } ?: PathEnvironmentVariableUtil.findInPath("lldb-dap")?.toPath()
     }
 
-    /** The `blood`, or `null` if something is missing. */
-    private fun tools(): Path? {
-        fun skipped(reason: String): Path? = null.also { println("SKIPPED RealDebuggerTest: $reason") }
-        if (SystemInfo.isWindows) return skipped("not on Windows")
-        val blood = Toolchain.find() ?: return skipped("no blood")
-        val lldb = lldbDap() ?: return skipped("no lldb-dap")
+    /** The `blood`. Whoever runs this wants to see real sessions, so it fails if something is missing. */
+    private fun tools(): Path {
+        assertFalse("Blood programs can't be debugged on Windows", SystemInfo.isWindows)
+        val blood = Toolchain.find() ?: throw AssertionError("There is no blood on this computer")
+        val lldb = lldbDap() ?: throw AssertionError("There is no lldb-dap on this computer")
         useLldbDap(lldb)
         val version = ExecUtil.execAndGetOutput(GeneralCommandLine(blood.toString(), "--version")).stdout.trim()
         assertTrue("no version: $version", version.startsWith("blood "))
@@ -263,7 +263,7 @@ class RealDebuggerTest : DebugTestCase() {
     }
 
     fun testBreakpointAndSteps() {
-        tools() ?: return
+        tools()
         session(GOOD, 15) { debugged ->
             debugged.waitForPause()
             assertFrame("debug_demo.main", listOf(15), debugged.top())
@@ -294,7 +294,7 @@ class RealDebuggerTest : DebugTestCase() {
     }
 
     fun testTrap() {
-        tools() ?: return
+        tools()
         session(TRAP) { debugged ->
             debugged.waitForPause()
             val frames = debugged.frames()
@@ -309,7 +309,7 @@ class RealDebuggerTest : DebugTestCase() {
     }
 
     fun testTwoStopsInALine() {
-        tools() ?: return
+        tools()
         // Each of them runs once
         val lines = listOf(9, 17, 19)
         session(GOOD, *lines.toIntArray()) { debugged ->
@@ -340,7 +340,7 @@ class RealDebuggerTest : DebugTestCase() {
 
     /** Another crash than a trap, without any setting for it. */
     fun testOtherCrash() {
-        tools() ?: return
+        tools()
         session(GOOD, 15) { debugged ->
             debugged.waitForPause()
             val process = processes().single()
@@ -359,7 +359,7 @@ class RealDebuggerTest : DebugTestCase() {
     }
 
     fun testSymbolicLink() {
-        tools() ?: return
+        tools()
         session(GOOD, 17, isLinked = true) { debugged ->
             val isStopped = debugged.waitForPauseOrEnd()
             println("Limit: no breakpoint stops behind a symbolic link: ${if (isStopped) "no" else "yes"}")
@@ -369,7 +369,7 @@ class RealDebuggerTest : DebugTestCase() {
     }
 
     fun testInput() {
-        tools() ?: return
+        tools()
         session(INPUT) { debugged ->
             val end = System.nanoTime() + 15_000_000_000
             PlatformTestUtil.waitWithEventsDispatching("It neither ends nor waits", { debugged.isOver || System.nanoTime() > end }, LIMIT)
@@ -421,7 +421,7 @@ class RealDebuggerTest : DebugTestCase() {
      * a trap is declared `noreturn` and belongs in `TRAPS`, anything else in [NOT_TRAPS]. A name that only starts with a known one is unknown too.
      */
     fun testTrapNames() {
-        val blood = tools() ?: return
+        val blood = tools()
         program(TRAP)
         val line = build(configurationOf("blood run debug_demo.main", place.toString()))
         val inProgram = try {

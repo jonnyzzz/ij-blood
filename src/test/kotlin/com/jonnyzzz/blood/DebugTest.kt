@@ -8,16 +8,20 @@ import com.intellij.execution.executors.DefaultDebugExecutor
 import com.intellij.execution.executors.DefaultRunExecutor
 import com.intellij.execution.runners.ProgramRunner
 import com.intellij.ide.trustedProjects.TrustedProjects
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.progress.ProcessCanceledException
-import com.intellij.openapi.progress.impl.CoreProgressManager
+import com.intellij.openapi.progress.ProgressIndicator
+import com.intellij.openapi.progress.ProgressManagerListener
+import com.intellij.openapi.progress.Task
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.util.io.NioFiles
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.xdebugger.XDebuggerManager
 import com.intellij.xdebugger.breakpoints.XBreakpointType
@@ -29,6 +33,7 @@ import com.jonnyzzz.blood.tool.LibrarySources
 import org.jetbrains.hexana.debugger.api.NativeDebugTarget
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 /** What Debug does before there is a session, with Hexana and with a script in place of `blood`. */
@@ -47,6 +52,9 @@ class DebugTest : DebugTestCase() {
         assertEquals("p.main" to listOf("a", "--", "b"), read("blood run p.main -- a -- b"))
         assertEquals(null to listOf("1"), read("/opt/blood/bin/blood run -- 1"))
         assertEquals("p.main" to emptyList<String>(), read("C:\\Blood\\blood.exe run p.main"))
+        // Blood takes it before and after the entry. Behind the `--` it is the program's
+        for ((command, isOffline) in listOf("blood run --offline p.main" to true, "blood run p.main --offline" to true, "blood run --dev --offline" to true,
+            "blood run p.main" to false, "blood run p.main -- --offline" to false)) assertEquals(command, isOffline, Commands.toDebug(command.split(' ')).isOffline)
         for (other in listOf("blood", "blood check", "blood test", "blood build p.main", "blood run --release p.main", "blood run p.main --release",
             "blood run --target wasm32 p.main", "blood run main.blood", "blood run p.main q.main", "echo run")) assertNull(other, read(other))
     }
@@ -148,6 +156,11 @@ class DebugTest : DebugTestCase() {
         NioFiles.deleteRecursively(buildFolder())
         assertEquals("build --dev --symbols -o ${other.exePath}", asked())
         assertEmpty(other.parametersList.list)
+        // Without the network
+        val offline = build(configuration(BUILDS, "run p.main --offline -- one"))
+        NioFiles.deleteRecursively(buildFolder())
+        assertEquals("build --dev --symbols --offline p.main -o ${offline.exePath}", asked())
+        assertEquals(listOf("one"), offline.parametersList.list)
     }
 
     fun testTarget() {
@@ -222,6 +235,13 @@ class DebugTest : DebugTestCase() {
         if (SystemInfo.isWindows) return
         // It runs until something stops it. `exec` keeps the process ID
         val run = configuration("echo \$\$ > pid.tmp; mv pid.tmp pid; exec sleep 600")
+        // The IDE may have others at the same time, which are not for this test to cancel
+        val progresses = CopyOnWriteArrayList<ProgressIndicator>()
+        ApplicationManager.getApplication().messageBus.connect(testRootDisposable).subscribe(ProgressManagerListener.TOPIC, object : ProgressManagerListener {
+            override fun beforeTaskStart(task: Task, indicator: ProgressIndicator) {
+                if (task.project == project && run.name in task.title) progresses += indicator
+            }
+        })
         collectingErrors {
             val start = start(run)
             val pid = Path.of(folder, "pid")
@@ -229,7 +249,7 @@ class DebugTest : DebugTestCase() {
             val process = ProcessHandle.of(Files.readString(pid).trim().toLong()).orElseThrow()
             try {
                 assertTrue(process.isAlive)
-                CoreProgressManager.getCurrentIndicators().forEach { it.cancel() }
+                progresses.single().cancel()
                 start.waitForEnd()
                 assertTrue(start.isRefused)
                 assertTrue("${start.cause}", start.cause == null || start.cause is ProcessCanceledException)
@@ -258,6 +278,8 @@ class DebugTest : DebugTestCase() {
 
         // The plugin has put these together, and their lines aren't those that the debugger knows
         val old = PathManager.getSystemDir().resolve("blood-library").resolve("0.0.1-test-1")
+        // The sandbox is in the repository, which may be outside of the home folder
+        VfsRootAccess.allowRootAccess(testRootDisposable, PathManager.getSystemDir().toString())
         try {
             val file = Files.writeString(Files.createDirectories(old.resolve("std")).resolve("a.blood"), text)
             val source = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(file)!!

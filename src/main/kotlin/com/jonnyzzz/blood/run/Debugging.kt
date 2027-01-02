@@ -58,7 +58,7 @@ object Debugging {
         val folder = FileUtil.createTempDirectory("blood-debug", null, true)
         try {
             val file = folder.resolve("program")
-            compile(configuration, listOf(words[0], "build", "--dev", "--symbols") + listOfNotNull(program.entry) + listOf("-o", file.path), indicator)
+            compile(configuration, listOf(words[0], "build", "--dev", "--symbols") + listOfNotNull("--offline".takeIf { program.isOffline }, program.entry) + listOf("-o", file.path), indicator)
             // The debugger would say much less
             if (!file.isFile || !file.canExecute()) throw failure("Blood built no program to debug. Use Run to see what Blood says")
             val line = GeneralCommandLine(listOf(file.path) + program.arguments).withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE)

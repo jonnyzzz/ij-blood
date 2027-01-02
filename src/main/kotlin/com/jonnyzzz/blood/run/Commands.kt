@@ -43,14 +43,14 @@ object Commands {
         if (!isRun(words)) throw Debugging.failure("Only blood run can be debugged")
         val end = words.indexOf("--").let { if (it < 0) words.size else it }
         val (options, entries) = words.subList(2, end).partition { it.startsWith("-") }
-        options.firstOrNull { it != "--dev" && it != "--symbols" }?.let { throw Debugging.failure("blood run can't be debugged with $it. Remove it from the run configuration") }
+        options.firstOrNull { it != "--dev" && it != "--symbols" && it != "--offline" }?.let { throw Debugging.failure("blood run can't be debugged with $it. Remove it from the run configuration") }
         entries.firstOrNull { it.endsWith(".blood") }?.let { throw Debugging.failure("$it can't be debugged as a file. Use the name of its main function, such as demo.main") }
         if (entries.size > 1) throw Debugging.failure("Only one entry can be debugged, and the command has ${entries.joinToString(" and ")}")
-        return Program(entries.singleOrNull(), words.drop(end + 1))
+        return Program(entries.singleOrNull(), words.drop(end + 1), "--offline" in options)
     }
 
     /** [entry] is `null` for the one that the package names. */
-    class Program(val entry: String?, val arguments: List<String>)
+    class Program(val entry: String?, val arguments: List<String>, val isOffline: Boolean)
 
     private fun isBlood(word: String) = word.substringAfterLast('/').substringAfterLast('\\').removeSuffix(".exe") == "blood"
 

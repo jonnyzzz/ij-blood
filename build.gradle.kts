@@ -49,6 +49,8 @@ configurations.runtimeClasspath {
 tasks.test {
     // A checkout of Blood, to test on its sources: ./gradlew test -PbloodSources=../blood
     providers.gradleProperty("bloodSources").orNull?.let { systemProperty("blood.sources", file(it).absolutePath) }
+    // It has a task of its own, testRealDebugger
+    filter { excludeTestsMatching("*RealDebuggerTest") }
 }
 
 /** Runs the tests of the run icons and of the hint for Debug with another set of plugins. [state] is what `DebugSetupTest` expects there. */
@@ -80,6 +82,19 @@ testWith("testWithOldHexana", "TOO_OLD") {
             val plugin = generateSequence(file) { it.parentFile }.firstOrNull { it.name == "hexana" }
             if (plugin != null && !plugin.resolve("lib/idea-plugin-0.22.jar").exists()) exclude()
         }
+    }
+}
+
+// Not a part of `check`: it needs `blood` and lldb-dap, and macOS may ask for a password before it lets one debug
+intellijPlatformTesting.testIde.register("testRealDebugger") {
+    // Without these two, it finds no tests
+    testFramework(TestFrameworkType.Platform, platformBuild)
+    task {
+        testClassesDirs = tasks.test.get().testClassesDirs
+        classpath += sourceSets.test.get().output
+        filter { includeTestsMatching("*RealDebuggerTest") }
+        // Gradle doesn't notice another `blood` or lldb-dap
+        outputs.upToDateWhen { false }
     }
 }
 
