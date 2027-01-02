@@ -1,0 +1,8 @@
+<idea-plugin package="com.jonnyzzz.blood.hexana">
+    <dependencies>
+        <plugin id="org.jetbrains.hexana"/>
+    </dependencies>
+    <extensions defaultExtensionNs="org.jetbrains.hexana">
+        <nativeDebugProvider implementation="com.jonnyzzz.blood.hexana.HexanaDebug"/>
+    </extensions>
+</idea-plugin>

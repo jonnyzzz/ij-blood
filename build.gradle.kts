@@ -1,5 +1,6 @@
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.intellij.platform.gradle.extensions.IntelliJPlatformTestingExtension
 
 plugins {
     id("org.jetbrains.kotlin.jvm") version "2.4.21"
@@ -23,6 +24,10 @@ dependencies {
         }
         // The tree of tests. It is part of each IDE, and optional in plugin.xml
         bundledPlugin("intellij.testRunner.plugin")
+        // Debugging, which is optional in plugin.xml. A nightly build, until Hexana releases its extension point
+        plugin("org.jetbrains.hexana:0.22.242-nightly@nightly")
+        // Hexana needs it
+        bundledPlugin("com.intellij.mcpServer")
         jetbrainsRuntime()
         testFramework(TestFrameworkType.Platform, platformBuild)
         javaCompiler(platformBuild)
@@ -44,6 +49,53 @@ configurations.runtimeClasspath {
 tasks.test {
     // A checkout of Blood, to test on its sources: ./gradlew test -PbloodSources=../blood
     providers.gradleProperty("bloodSources").orNull?.let { systemProperty("blood.sources", file(it).absolutePath) }
+    // It has a task of its own, testRealDebugger
+    filter { excludeTestsMatching("*RealDebuggerTest") }
+}
+
+/** Runs the tests of the run icons and of the hint for Debug with another set of plugins. [state] is what `DebugSetupTest` expects there. */
+fun testWith(name: String, state: String, choose: IntelliJPlatformTestingExtension.TestIdeParameters.() -> Unit) {
+    intellijPlatformTesting.testIde.register(name) {
+        // Without these two, it finds no tests
+        testFramework(TestFrameworkType.Platform, platformBuild)
+        choose()
+        task {
+            testClassesDirs = tasks.test.get().testClassesDirs
+            classpath += sourceSets.test.get().output
+            systemProperty("blood.debug.setup", state)
+            filter {
+                includeTestsMatching("*DebugSetupTest*")
+                includeTestsMatching("*ToolTest*")
+            }
+        }
+    }
+    tasks.check { dependsOn(name) }
+}
+
+testWith("testWithoutHexana", "HEXANA_DISABLED") { plugins { disablePlugin("org.jetbrains.hexana") } }
+testWith("testWithoutMcpServer", "MCP_SERVER_DISABLED") { plugins { disablePlugin("com.intellij.mcpServer") } }
+testWith("testWithOldHexana", "TOO_OLD") {
+    plugins { plugin("org.jetbrains.hexana", "0.22") }
+    // Both versions have the folder `hexana`, and the nightly would win without a word
+    prepareSandboxTask {
+        eachFile {
+            val plugin = generateSequence(file) { it.parentFile }.firstOrNull { it.name == "hexana" }
+            if (plugin != null && !plugin.resolve("lib/idea-plugin-0.22.jar").exists()) exclude()
+        }
+    }
+}
+
+// Not a part of `check`: it needs `blood` and lldb-dap, and macOS may ask for a password before it lets one debug
+intellijPlatformTesting.testIde.register("testRealDebugger") {
+    // Without these two, it finds no tests
+    testFramework(TestFrameworkType.Platform, platformBuild)
+    task {
+        testClassesDirs = tasks.test.get().testClassesDirs
+        classpath += sourceSets.test.get().output
+        filter { includeTestsMatching("*RealDebuggerTest") }
+        // Gradle doesn't notice another `blood` or lldb-dap
+        outputs.upToDateWhen { false }
+    }
 }
 
 // Into the plugin's folder, and so into its ZIP

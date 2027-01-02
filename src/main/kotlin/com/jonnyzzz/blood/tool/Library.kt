@@ -18,6 +18,7 @@ import com.intellij.openapi.roots.AdditionalLibraryRootsListener
 import com.intellij.openapi.roots.AdditionalLibraryRootsProvider
 import com.intellij.openapi.roots.SyntheticLibrary
 import com.intellij.openapi.startup.ProjectActivity
+import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.util.io.NioFiles
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
@@ -41,16 +42,20 @@ import javax.swing.Icon
  * them together again, once for each version, into the IDE's caches.
  */
 object LibrarySources {
+    private const val FOLDER = "blood-library"
     private const val FORMAT = 1
     private const val CHUNK = 300
     private const val TIMEOUT = 120_000
     private val mutex = Mutex()
 
+    /** Whether the plugin has put [file] together, for this version of Blood or for another one. */
+    fun isIn(file: VirtualFile): Boolean = FileUtil.isAncestor(PathManager.getSystemDir().resolve(FOLDER).toString(), file.path, true)
+
     suspend fun prepare(command: Path): Path? = mutex.withLock {
         val real = command.toRealPath()
         val version = real.parent.fileName.toString().filter { it.isLetterOrDigit() || it in "._-" }
         val stamp = java.lang.Long.toHexString(Files.getLastModifiedTime(real).toMillis())
-        val folder = PathManager.getSystemDir().resolve("blood-library").resolve("$version-$stamp-$FORMAT")
+        val folder = PathManager.getSystemDir().resolve(FOLDER).resolve("$version-$stamp-$FORMAT")
         if (Files.isDirectory(folder)) return@withLock folder
         withContext(Dispatchers.IO) { create(command, folder) }
     }

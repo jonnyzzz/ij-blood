@@ -28,6 +28,7 @@ import com.intellij.execution.process.ProcessTerminatedListener
 import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.icons.AllIcons
 import com.intellij.ide.trustedProjects.TrustedProjects
+import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.Document
@@ -177,7 +178,8 @@ class SourceRunMarkers : RunLineMarkerContributor() {
                 known
             }
             Kind.NAMESPACE -> getTestStateIcon(TestUrls.namespace(command.folder.path, item.path), element.project, true)
-            else -> AllIcons.RunConfigurations.TestState.Run
+            // The last entry hides itself where Debug is, or can't be
+            else -> return Info(AllIcons.RunConfigurations.TestState.Run, ExecutorAction.getActions(0) + ActionManager.getInstance().getAction("com.jonnyzzz.blood.SetUpDebugging")) { command.line }
         }
         return Info(icon, ExecutorAction.getActions(0)) { command.line }
     }

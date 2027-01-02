@@ -15,6 +15,7 @@ import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
+import com.jonnyzzz.blood.run.DebugSetup
 
 @Service
 @State(name = "Blood", storages = [Storage("blood.xml", roamingType = RoamingType.LOCAL)])
@@ -25,6 +26,7 @@ class BloodSettings : SimplePersistentStateComponent<BloodSettings.Options>(Opti
         var isCheckedWhileTyping by property(true)
         var isLinted by property(true)
         var showsLibrary by property(true)
+        var showsDebugSetup by property(true)
     }
 
     companion object {
@@ -59,6 +61,10 @@ class BloodConfigurable : BoundConfigurable("Blood") {
         row {
             checkBox("Show the standard library of the installed Blood").bindSelected(options::showsLibrary)
                 .comment("For navigation, completion and documentation. It applies when a project is opened.")
+        }
+        if (DebugSetup.isPossible) row {
+            checkBox("Show how to set up debugging").bindSelected(options::showsDebugSetup)
+                .comment("Adds an entry to the menu of the icon next to <code>main</code>, as long as debugging isn't set up.")
         }
     }
 }

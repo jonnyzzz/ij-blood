@@ -12,7 +12,7 @@
         <li><b>Fix:</b> the compiler's errors while you type and the warnings of <code>blood lint</code>, with fixes, such as for missing <code>needs</code>
         and <code>fails</code> or missing arms of a <code>match</code></li>
         <li><b>Change:</b> Rename, Implement Trait, Introduce Variable, Extract Function, Change Signature and Safe Delete</li>
-        <li><b>Run:</b> programs and tests from the gutter, with a tree of the results</li>
+        <li><b>Run:</b> programs and tests from the gutter, with a tree of the results, and debugging of programs with the plugin Hexana, on macOS and Linux</li>
         <li><b>Packages:</b> completion and commands in <code>package.blood</code></li>
     </ul>
     <p>For the compiler's errors, the standard library and to run code, <a href="https://github.com/anomalyco/blood#readme">install Blood</a>. The plugin
@@ -28,6 +28,10 @@
     <depends>com.intellij.modules.platform</depends>
     <!-- The tree of tests -->
     <depends optional="true" config-file="blood-tests.xml">intellij.testRunner.plugin</depends>
+    <!-- Debug with the plugin Hexana. Without Hexana, it is left out -->
+    <content>
+        <module name="com.jonnyzzz.blood.hexana"/>
+    </content>
 
     <extensions defaultExtensionNs="com.intellij">
         <fileType name="Blood" implementationClass="com.jonnyzzz.blood.BloodFileType" fieldName="INSTANCE"
@@ -116,6 +120,9 @@
         <action id="com.jonnyzzz.blood.NewFile" class="com.jonnyzzz.blood.features.NewBloodFile">
             <add-to-group group-id="NewGroup" anchor="after" relative-to-action="NewFile"/>
         </action>
+        <!-- Also in the menu of the icon next to main, see SourceRunMarkers -->
+        <action id="com.jonnyzzz.blood.SetUpDebugging" class="com.jonnyzzz.blood.run.SetUpDebugging" icon="AllIcons.Actions.StartDebugger"
+                text="Set Up Blood Debugging…" description="Says what the IDE needs to debug Blood programs"/>
     </actions>
 
     <applicationListeners>
